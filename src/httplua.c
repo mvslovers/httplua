@@ -7,6 +7,7 @@
 #include <mvs/link.h>
 #include <ext/strutil.h>
 #include "libufs.h"
+#include "dspath.h"
 #include "httpcgi.h"
 #include <mvs/dynalloc.h>
 #include <buildstamp.h>
@@ -450,11 +451,15 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   /* Full UFS path (from SCRIPT_FILENAME)? Open directly. */
   if (script[0] == '/') {
     char *uri = http_get_env(httpc, "REQUEST_PATH");
-    strcpy(dataset, script);
-    if (readable(dataset))
-      goto doit;
-
-    wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
+    if (dscopy(dataset, sizeof(dataset), script)) {
+      if (readable(dataset))
+        goto doit;
+      wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
+    } else {
+      /* longer than dataset[]: not copied, not opened, same 404 */
+      wtof("HTTPD404E HTTPLUA: script path too long (%u bytes)",
+           (unsigned)strlen(script));
+    }
     http_resp(httpc, 404);
     http_printf(httpc, "Content-Type: text/plain\r\n");
     http_printf(httpc, "\r\n");
@@ -482,8 +487,6 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
 
   {
     char *pathnames = make_pathnames(cgilua_path, script);
-    char *name;
-    char *rest;
 
     if (!pathnames) {
       wtof("HTTPD404E HTTPLUA: script \"%s\" not found", script);
@@ -494,16 +497,10 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
       goto quit;
     }
 
-    dataset[0] = '\0';
-    for (name = strtok(pathnames, ";"); name; name = strtok(rest, ";")) {
-      rest = strtok(NULL, "");
-      if (!dataset[0])
-        strcpy(dataset, name);
-      if (readable(name)) {
-        strcpy(dataset, name);
-        free(pathnames);
-        goto doit;
-      }
+    /* candidates longer than dataset[] are skipped, see dsfind() */
+    if (dsfind(dataset, sizeof(dataset), pathnames, readable)) {
+      free(pathnames);
+      goto doit;
     }
     free(pathnames);
   }

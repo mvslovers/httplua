@@ -23,3 +23,14 @@ sources = ["src/*.c"]
 "mvslovers/lua370" = ">=1.2.0-dev"
 "mvslovers/httpd" = ">=4.2.0-dev"
 "mvslovers/ufsd" = ">=1.4.0-dev"
+
+[tests]
+rent = false
+reus = false
+
+# TSTDSPTH: #22 -- a script path (or CGILUA_PATH candidate) of 256 characters or
+# more must not be copied into main_lua()'s dataset[256]. Portable C (`mbt
+# test`); the TU #includes src/dspath.c so it drives the real functions
+# httplua.c calls -- do not list dspath.c here.
+[test.TSTDSPTH]
+rent = false          # mbtcheck.h keeps file-static counters
