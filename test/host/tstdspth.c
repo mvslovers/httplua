@@ -1,6 +1,7 @@
 /*
  * tstdspth.c - #22: a script path of 256 characters or more must not be copied
  * into main_lua()'s dataset[256]; the request gets the existing 404 instead.
+ * And only the script the server names is run.
  *
  * This test drives the REAL functions: src/dspath.c is #included below. A guard
  * area follows the 256-byte buffer, so a write behind it is seen.
@@ -21,15 +22,9 @@ struct frame {
   char guard[GUARDSZ];
 };
 
-static int opened;                 /* readable() calls */
-static int ok_all(const char *n)   { (void)n; opened++; return 1; }
-static int ok_none(const char *n)  { (void)n; opened++; return 0; }
-static int ok_last(const char *n)  { opened++; return strcmp(n, "/ok") == 0; }
-
 static void reset(struct frame *f) {
   memset(f->buf, 'X', BUFSZ);
   memset(f->guard, GUARD, GUARDSZ);
-  opened = 0;
 }
 
 static int guard_intact(const struct frame *f) {
@@ -68,78 +63,59 @@ static void copy_case(size_t len, int want) {
   }
 }
 
-static void find_case(size_t len, int want) {
-  struct frame f;
-  char names[1000];
-  char msg[80];
-  char one[400];
+/* the request variables a case offers to dsscript() */
+struct env {
+  const char *script_filename;
+  const char *request_path;
+};
 
-  mkpath(one, len);
-  snprintf(names, sizeof(names), "%s;/ok", one);
-  reset(&f);
-  /* the long candidate comes first; "/ok" is short and readable (ok_last) */
-  snprintf(msg, sizeof(msg), "candidate %u then /ok: found", (unsigned)len);
-  CHECK_EQ(dsfind(f.buf, sizeof(f.buf), names, ok_last), want, msg);
-  snprintf(msg, sizeof(msg), "candidate %u: nothing written behind buffer",
-           (unsigned)len);
-  CHECK(guard_intact(&f), msg);
+static const char *env_get(void *ctx, const char *name) {
+  const struct env *e = ctx;
+
+  if (strcmp(name, "SCRIPT_FILENAME") == 0)
+    return e->script_filename;
+  if (strcmp(name, "REQUEST_PATH") == 0)
+    return e->request_path;
+  return NULL;
 }
 
-static void only_case(size_t len, int want_found) {
-  struct frame f;
-  char names[500];
-  char msg[80];
+static void none_case(const char *script_filename, const char *request_path) {
+  struct env e;
+  char msg[160];
 
-  mkpath(names, len);
-  reset(&f);
-  snprintf(msg, sizeof(msg), "only candidate %u: result", (unsigned)len);
-  CHECK_EQ(dsfind(f.buf, sizeof(f.buf), names, ok_all), want_found, msg);
-  snprintf(msg, sizeof(msg), "only candidate %u: nothing written behind buffer",
-           (unsigned)len);
-  CHECK(guard_intact(&f), msg);
-  snprintf(msg, sizeof(msg), "only candidate %u: readable() asked %d times",
-           (unsigned)len, want_found);
-  CHECK_EQ(opened, want_found, msg);
-  if (!want_found) {
-    snprintf(msg, sizeof(msg), "only candidate %u: name left empty",
-             (unsigned)len);
-    CHECK(f.buf[0] == '\0', msg);
-  }
+  e.script_filename = script_filename;
+  e.request_path = request_path;
+  snprintf(msg, sizeof(msg), "SCRIPT_FILENAME %s, request %s: no script",
+           script_filename ? script_filename : "(unset)", request_path);
+  CHECK(dsscript(env_get, &e) == NULL, msg);
+}
+
+/* only the script the server names is run */
+static void script_cases(void) {
+  struct env e;
+  const char *got;
+
+  e.script_filename = "/www/lua/app.lua";
+  e.request_path = "/lua/other.lua";
+  got = dsscript(env_get, &e);
+  CHECK(got != NULL && strcmp(got, "/www/lua/app.lua") == 0,
+        "server names the script: that one");
+
+  none_case(NULL, "/lua/app.lua");
+  none_case(NULL, "/lua/x/app.lua");
+  none_case(NULL, "/app.lua");
+  none_case(NULL, "/lua/");
+  none_case("", "/lua/app.lua");
+  none_case("app.lua", "/lua/app.lua");
 }
 
 int main(void) {
+  script_cases();
+
   /* SCRIPT_FILENAME: 255 fits (with the terminator), 256 and 383 do not */
   copy_case(255, 1);
   copy_case(256, 0);
   copy_case(383, 0);
-
-  /* a single CGILUA_PATH candidate at the same boundary */
-  only_case(255, 1);
-  only_case(256, 0);
-  only_case(383, 0);
-
-  /* a too long candidate is skipped, the next one still works */
-  find_case(255, 1);
-  find_case(256, 1);
-  find_case(383, 1);
-
-  /* nothing readable: the first fitting candidate is reported, none opened
-     beyond the fitting ones */
-  {
-    struct frame f;
-    char names[800];
-    char lng[400];
-
-    mkpath(lng, 300);
-    snprintf(names, sizeof(names), "%s;/first;/second", lng);
-    reset(&f);
-    CHECK_EQ(dsfind(f.buf, sizeof(f.buf), names, ok_none), 0,
-             "no readable candidate: not found");
-    CHECK(strcmp(f.buf, "/first") == 0,
-          "no readable candidate: first fitting one reported");
-    CHECK_EQ(opened, 2, "no readable candidate: long one never opened");
-    CHECK(guard_intact(&f), "no readable candidate: guard intact");
-  }
 
   return mbt_test_summary("TSTDSPTH");
 }

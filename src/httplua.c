@@ -41,6 +41,8 @@ static int process_stdout(HTTPD *httpd, HTTPC *httpc);
 static int process_stderr(HTTPD *httpd, HTTPC *httpc, const char *script);
 static int process_print(HTTPD *httpd, HTTPC *httpc, const char *buf);
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script);
+static const char *server_env(void *ctx, const char *name);
+static void no_script(HTTPC *httpc);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
 static int setLuaCPath(lua_State *L, const char *path);
@@ -264,8 +266,7 @@ int main(int argc, char **argv) {
   void *crtapp2 = NULL;
   HTTPD *httpd = grt->grtapp1;
   HTTPC *httpc = grt->grtapp2;
-  char *path = NULL;
-  char *script = NULL;
+  const char *script = NULL;
 
   (void)argc;
 
@@ -296,20 +297,13 @@ int main(int argc, char **argv) {
   // 	argv[0], ppa, grt, httpd, httpc);
 
   /* SCRIPT_FILENAME is set by HTTPD for extension-based CGI routing
-     (e.g. CGI=HTTPLUA *.lua) — it contains the full UFS path. */
-  script = http_get_env(httpc, "SCRIPT_FILENAME");
-  if (script) {
+     (e.g. MOD=HTTPLUA *.lua) and holds the full UFS path.  It is the only
+     source of the script to run. */
+  script = dsscript(server_env, httpc);
+  if (script)
     rc = main_lua(httpd, httpc, script);
-  } else {
-    /* fallback: extract script name from REQUEST_PATH */
-    path = http_get_env(httpc, "REQUEST_PATH");
-    if (path)
-      script = strrchr(path, '/');
-    if (script)
-      script++;  /* skip '/' — pass bare filename, not a path */
-    if (script && *script)
-      rc = main_lua(httpd, httpc, script);
-  }
+  else
+    no_script(httpc);
 
   if (crt) {
     /* restore crt values */
@@ -320,6 +314,26 @@ int main(int argc, char **argv) {
 
   // wtof("%s: exit rc=%d", argv[0], rc);
   return rc;
+}
+
+static const char *server_env(void *ctx, const char *name) {
+  HTTPC *httpc = ctx;
+  HTTPD *httpd = httpc->httpd; /* the http_*() macros go through it */
+
+  return (const char *)http_get_env(httpc, name);
+}
+
+static void no_script(HTTPC *httpc) {
+  HTTPD *httpd = httpc->httpd;
+
+  wtof("HTTPD404E HTTPLUA: the server named no script for this request");
+  http_resp(httpc, 404);
+  http_printf(httpc, "Content-Type: text/plain\r\n");
+  http_printf(httpc, "\r\n");
+  http_printf(httpc, "HTTPLUA: script not found.\r\n"
+              "Configure in Parmlib: "
+              "MOD=HTTPLUA *.lua\r\n");
+  httpc->state = CSTATE_DONE;
 }
 
 static int readable(const char *filename) {
@@ -355,38 +369,6 @@ fail:
 okay:
   // wtof("httplua.c:%s: exit 1", __func__);
   return 1;
-}
-
-static char *make_pathnames(const char *paths, const char *script) {
-  char *pathname = NULL;
-  int pathcount = 1;
-  int scriptlen = strlen(script);
-  char *p;
-
-  // wtof("httplua.c:%s: enter paths=\"%s\" script=\"%s\"", __func__, paths,
-  // script);
-
-  for (p = strchr(paths, ';'); p; p = strchr(p + 1, ';')) {
-    pathcount++;
-  }
-
-  pathname = calloc(1, strlen(paths) + (scriptlen * pathcount));
-  if (!pathname)
-    goto quit;
-
-  for (p = pathname; *paths; paths++) {
-    *p = *paths;
-    if (*p == '?') {
-      strcpy(p, script);
-      p += scriptlen;
-    } else {
-      p++;
-    }
-  }
-
-quit:
-  // wtof("httplua.c:%s: exit pathname=\"%s\"", __func__, pathname);
-  return pathname;
 }
 
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
@@ -448,69 +430,25 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
 
   // wtof("%s: ready to process script=%s", __func__, script);
 
-  /* Full UFS path (from SCRIPT_FILENAME)? Open directly. */
-  if (script[0] == '/') {
+  /* script is the full UFS path from SCRIPT_FILENAME */
+  if (dscopy(dataset, sizeof(dataset), script)) {
+    if (readable(dataset))
+      goto doit;
+    wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
+  } else {
+    /* longer than dataset[]: not copied, not opened, same 404 */
+    wtof("HTTPD404E HTTPLUA: script path too long (%u bytes)",
+         (unsigned)strlen(script));
+  }
+  {
     char *uri = http_get_env(httpc, "REQUEST_PATH");
-    if (dscopy(dataset, sizeof(dataset), script)) {
-      if (readable(dataset))
-        goto doit;
-      wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
-    } else {
-      /* longer than dataset[]: not copied, not opened, same 404 */
-      wtof("HTTPD404E HTTPLUA: script path too long (%u bytes)",
-           (unsigned)strlen(script));
-    }
+
     http_resp(httpc, 404);
     http_printf(httpc, "Content-Type: text/plain\r\n");
     http_printf(httpc, "\r\n");
     http_printf(httpc, "HTTPLUA: script \"%s\" not found.\r\n",
                 uri ? uri : script);
-    goto quit;
   }
-
-  /* Legacy path: strip leading slashes from script name,
-     then search CGILUA_PATH */
-  while (*script == '/')
-    script++;
-
-  if (!cgilua_path || !cgilua_path[0]) {
-    wtof("HTTPD404E HTTPLUA: script \"%s\" not found (PATH not configured)",
-         script);
-    http_resp(httpc, 404);
-    http_printf(httpc, "Content-Type: text/plain\r\n");
-    http_printf(httpc, "\r\n");
-    http_printf(httpc, "HTTPLUA: script not found.\r\n"
-                "Configure in Parmlib: "
-                "CGI=HTTPLUA *.lua\r\n");
-    goto quit;
-  }
-
-  {
-    char *pathnames = make_pathnames(cgilua_path, script);
-
-    if (!pathnames) {
-      wtof("HTTPD404E HTTPLUA: script \"%s\" not found", script);
-      http_resp(httpc, 404);
-      http_printf(httpc, "Content-Type: text/plain\r\n");
-      http_printf(httpc, "\r\n");
-      http_printf(httpc, "HTTPLUA: script not found.\r\n");
-      goto quit;
-    }
-
-    /* candidates longer than dataset[] are skipped, see dsfind() */
-    if (dsfind(dataset, sizeof(dataset), pathnames, readable)) {
-      free(pathnames);
-      goto doit;
-    }
-    free(pathnames);
-  }
-
-  /* script not found in any configured path */
-  wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
-  http_resp(httpc, 404);
-  http_printf(httpc, "Content-Type: text/plain\r\n");
-  http_printf(httpc, "\r\n");
-  http_printf(httpc, "HTTPLUA: script \"%s\" not found.\r\n", script);
   goto quit;
 
 doit:
