@@ -53,9 +53,6 @@ Dependencies (`mbt.toml`): `lua370` (the Lua engine, statically linked),
    ```
 3. Restart httpd (it loads `MOD=` modules at startup).
 
-Use an extension pattern (`*.lua`). Only such a route names a script to
-httplua; a request on any other route is answered with 404.
-
 A script at UFS `/www/hello.lua`:
 
 ```lua
@@ -63,6 +60,48 @@ print("Hello, World!")
 ```
 
 is then reachable at `http://host:port/hello.lua`.
+
+## Routes and logins
+
+httplua runs one file: the script that HTTPD names for the request. HTTPD names
+it only on an extension route, that is, a route whose pattern starts with `*.`.
+
+A request on a prefix pattern (`/lua/*`) or on an exact path (`/lua/admin.lua`)
+is answered with 404 and no script runs. Replace such routes with extension
+routes. For each such request that reaches httplua, the console shows:
+
+```
+HTTPD404E HTTPLUA: the server named no script for this request
+```
+
+Write the pattern on the `MOD=` line. Without one, `MOD=HTTPLUA` claims
+`*.httplua`.
+
+### Logins
+
+A route without `AUTH=` or `RES=` is public. `AUTH=` belongs to the route, so
+all scripts of one suffix share it. To leave some scripts open and protect the
+rest, give the open ones a suffix of their own and list their route first,
+because HTTPD uses the first route that matches:
+
+```
+MOD=HTTPLUA *.pub.lua AUTH=NONE
+MOD=HTTPLUA *.lua     AUTH=BASIC
+```
+
+- **Write the suffix of a file exactly as the route writes it.** The match is
+  case sensitive. A file `report.LUA` does not match `*.lua`: HTTPD serves it
+  as a file, so a client gets its source, and the login of the script route
+  does not apply.
+- **Do not give a script directly below `DOCROOT` a name that starts with
+  `login.` or `favicon.`.**
+
+### Modules loaded with `require`
+
+`CGILUA_PATH` sets Lua's `package.path`, a `;`-separated list of templates such
+as `/www/lib/?.lua`. httplua reads it from the `SYSENV` or `ENVIRON` DD of
+HTTPD. It applies to `require` only and has no part in choosing the script of a
+request.
 
 ## Acknowledgments
 
