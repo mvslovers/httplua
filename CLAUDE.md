@@ -66,12 +66,13 @@ With an **extension** pattern (`*.lua`), httpd sets `SCRIPT_FILENAME =
 DOCROOT + request-path` and httplua opens that UFS file directly — e.g.
 `GET /lua/app.lua` → `SCRIPT_FILENAME=/www/lua/app.lua`.
 
-> A **prefix** pattern (`MOD=HTTPLUA /lua/*`) does NOT set `SCRIPT_FILENAME`;
-> httplua then falls back to a legacy `CGILUA_PATH` lookup (a `;`-separated list
-> of `?`-templates loaded from `DD:SYSENV`). Prefer extension routing.
+> Only an **extension** pattern sets `SCRIPT_FILENAME`. httplua runs the script
+> the server names and nothing else: a request on any other route (a prefix
+> pattern such as `/lua/*`, or an exact path) is answered with 404.
 
 Optional env (via `DD:SYSENV`/`DD:ENVIRON`, read by `loadenv`): `CGILUA_PATH`,
-`CGILUA_CPATH` (Lua `package.path`/`cpath`). The old `CGILUA_DATASET` is no
+`CGILUA_CPATH` (Lua `package.path`/`cpath`, a `;`-separated list of
+`?`-templates used by `require`). The old `CGILUA_DATASET` is no
 longer read by the code.
 
 ## Encoding (EBCDIC — CRITICAL)

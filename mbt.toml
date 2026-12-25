@@ -31,9 +31,9 @@ sources = ["src/*.c"]
 rent = false
 reus = false
 
-# TSTDSPTH: #22 -- a script path (or CGILUA_PATH candidate) of 256 characters or
-# more must not be copied into main_lua()'s dataset[256]. Portable C (`mbt
-# test`); the TU #includes src/dspath.c so it drives the real functions
-# httplua.c calls -- do not list dspath.c here.
+# TSTDSPTH: #22 -- a script path of 256 characters or more must not be copied
+# into main_lua()'s dataset[256]; and only the script the server names is run.
+# Portable C (`mbt test`); the TU #includes src/dspath.c so it drives the real
+# functions httplua.c calls -- do not list dspath.c here.
 [test.TSTDSPTH]
 rent = false          # mbtcheck.h keeps file-static counters

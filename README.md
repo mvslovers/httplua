@@ -53,6 +53,9 @@ Dependencies (`mbt.toml`): `lua370` (the Lua engine, statically linked),
    ```
 3. Restart httpd (it loads `MOD=` modules at startup).
 
+Use an extension pattern (`*.lua`). Only such a route names a script to
+httplua; a request on any other route is answered with 404.
+
 A script at UFS `/www/hello.lua`:
 
 ```lua

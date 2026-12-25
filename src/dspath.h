@@ -7,11 +7,11 @@
    Returns 1 on success; 0 and dst untouched when strlen(src) >= size. */
 int dscopy(char *dst, size_t size, const char *src);
 
-/* Walk the ';'-separated candidate list in names (it is modified), copying
-   the first candidate that fits into dst as the name to report and the first
-   readable one as the result. A candidate with strlen >= size is skipped and
-   never copied. Returns 1 when a readable candidate is in dst, else 0 (dst
-   holds the first candidate that fits, or "" when none does). */
-int dsfind(char *dst, size_t size, char *names, int (*readable)(const char *));
+/* Look up a request variable by name; NULL when it is not set. */
+typedef const char *(*dsenv_t)(void *ctx, const char *name);
+
+/* The script this request runs: the absolute UFS path the server names in
+   SCRIPT_FILENAME. NULL when it names none; nothing is run then. */
+const char *dsscript(dsenv_t env, void *ctx);
 
 #endif /* DSPATH_H */
