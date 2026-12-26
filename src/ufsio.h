@@ -58,7 +58,7 @@ size_t ufsio_read(UFSIO *u, char *buf, size_t n)        asm("UIOREAD");
 int ufsio_write(UFSIO *u, const char *buf, size_t n)    asm("UIOWRITE");
 
 /* 0, or the code of what went wrong on this handle. */
-int ufsio_error(UFSIO *u)                               asm("UIOERROR");
+int ufsio_error(const UFSIO *u)                         asm("UIOERROR");
 
 /* Forget a read error and the end of file before the next read. */
 void ufsio_clear(UFSIO *u)                              asm("UIOCLEAR");

@@ -75,8 +75,15 @@ static UFSFILE *ufs_fopen(UFS *ufs, const char *path, const char *mode) {
 static int ufs_last_rc(const UFS *ufs) { (void)ufs; return last_rc; }
 static void ufs_fclose(UFSFILE **f) { fcloses++; *f = NULL; }
 static void ufs_fsync(UFSFILE *f) { (void)f; }
-static INT32 ufs_ferror(const UFSFILE *f) { return f->err; }
-static void ufs_clearerr(UFSFILE *f) { f->eof = 0; f->err = 0; }
+/* like libufs, these two take a NULL handle */
+static INT32 ufs_ferror(const UFSFILE *f) { return f ? f->err : 1; }
+
+static void ufs_clearerr(UFSFILE *f) {
+  if (f) {
+    f->eof = 0;
+    f->err = 0;
+  }
+}
 
 static INT32 ufs_fgetc(UFSFILE *f) {
   if (!f)

@@ -127,7 +127,7 @@ int ufsio_write(UFSIO *u, const char *buf, size_t n)
   return 1;
 }
 
-int ufsio_error(UFSIO *u)
+int ufsio_error(const UFSIO *u)
 {
   if (u->rerr)
     return u->rerr;
