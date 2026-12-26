@@ -43,6 +43,7 @@ static int process_print(HTTPD *httpd, HTTPC *httpc, const char *buf);
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script);
 static const char *server_env(void *ctx, const char *name);
 static void no_script(HTTPC *httpc);
+static void no_ufs(HTTPC *httpc);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
 static int setLuaCPath(lua_State *L, const char *path);
@@ -336,11 +337,13 @@ static void no_script(HTTPC *httpc) {
   httpc->state = CSTATE_DONE;
 }
 
+/* 0 when the script can be read, else the status that answers the request */
 static int readable(const char *filename) {
   CLIBCRT *crt = __crtget();
   UFS *ufs = crt ? crt->crtufs : NULL;
   UFSFILE *ufp = NULL;
   FILE *f = NULL;
+  int ufsrc = -1;
 
   // wtof("httplua.c:%s: enter \"%s\"", __func__, filename);
 
@@ -350,25 +353,32 @@ static int readable(const char *filename) {
     if (ufp) {
       /* this filename exist and is readable */
       ufs_fclose(&ufp);
-      goto okay;
+      return 0;
     }
+    ufsrc = ufs_last_rc(ufs);
   }
 
   /* try opening as a dataset */
   f = fopen(filename, "r"); /* try to open file */
   // wtof("httplua.c:%s: f=%p", __func__, f);
-  if (f == NULL)
-    goto fail; /* open failed */
-  fclose(f);
-  goto okay;
+  if (f) {
+    fclose(f);
+    return 0;
+  }
 
-fail:
-  // wtof("httplua.c:%s: exit 0", __func__);
-  return 0;
+  return dsunread(ufsrc);
+}
 
-okay:
-  // wtof("httplua.c:%s: exit 1", __func__);
-  return 1;
+/* the answer HTTPD itself gives for a file in this state */
+static void no_ufs(HTTPC *httpc) {
+  HTTPD *httpd = httpc->httpd;
+
+  http_resp(httpc, 503);
+  http_printf(httpc, "Cache-Control: no-store\r\n");
+  http_printf(httpc, "Content-Type: text/plain\r\n");
+  http_printf(httpc, "\r\n");
+  http_printf(httpc, "503 file system not available: "
+              "UFSD not reachable or a different level\n");
 }
 
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
@@ -432,8 +442,16 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
 
   /* script is the full UFS path from SCRIPT_FILENAME */
   if (dscopy(dataset, sizeof(dataset), script)) {
-    if (readable(dataset))
+    int status = readable(dataset);
+
+    if (!status)
       goto doit;
+    if (status == 503) {
+      wtof("HTTPD503E HTTPLUA: script \"%s\" not read, "
+           "file system not available", dataset);
+      no_ufs(httpc);
+      goto quit;
+    }
     wtof("HTTPD404E HTTPLUA: script \"%s\" not found", dataset);
   } else {
     /* longer than dataset[]: not copied, not opened, same 404 */

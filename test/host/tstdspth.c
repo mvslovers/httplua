@@ -11,6 +11,12 @@
 
 #include <mbtcheck.h>
 
+/* the UFSD reason codes dspath.c looks at, as ufsdrc.h defines them */
+#define LIBUFS_H
+#define UFSD_RC_OK           0
+#define UFSD_RC_CORRUPT      8
+#define UFSD_RC_BADSESS     16
+
 #include "../../src/dspath.c"
 
 #define BUFSZ  256
@@ -109,8 +115,20 @@ static void script_cases(void) {
   none_case("app.lua", "/lua/app.lua");
 }
 
+/* #35: "there is no such script" only when the file system was asked */
+static void unread_cases(void) {
+  CHECK_EQ(dsunread(-1), 503, "no session, or UFSD not reached: 503");
+  CHECK_EQ(dsunread(8), 503, "UFSD going away: 503");
+  CHECK_EQ(dsunread(16), 503, "session of an earlier UFSD: 503");
+  CHECK_EQ(dsunread(28), 404, "no such file: 404");
+  CHECK_EQ(dsunread(36), 404, "a path component is no directory: 404");
+  CHECK_EQ(dsunread(40), 404, "the path is a directory: 404");
+  CHECK_EQ(dsunread(72), 404, "not permitted: 404, as before");
+}
+
 int main(void) {
   script_cases();
+  unread_cases();
 
   /* SCRIPT_FILENAME: 255 fits (with the terminator), 256 and 383 do not */
   copy_case(255, 1);
