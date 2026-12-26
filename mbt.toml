@@ -44,3 +44,9 @@ rent = false          # mbtcheck.h keeps file-static counters
 # functions httplua.c calls -- do not list dspath.c here.
 [test.TSTDSPTH]
 rent = false          # mbtcheck.h keeps file-static counters
+
+# TSTUFSPM: #43 -- makes the two files test/live/ufs-user.py works on, with
+# their modes. MVS only: it needs a running UFSD and ends with 0, doing
+# nothing, where the directory /luatest is missing.
+[test.TSTUFSPM]
+host = false

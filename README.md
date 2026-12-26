@@ -41,6 +41,16 @@ mbt deploy               # -> HTTPLUA.DEV.LINKLIB
 Dependencies (`mbt.toml`): `lua370` (the Lua engine, statically linked),
 `httpd` (CGI interface), `ufsd` (UFS access). `libc370` is the cc370 sysroot.
 
+### Test
+
+```bash
+mbt test                 # host tests
+```
+
+`test/live` has a test against a running HTTPD and UFSD: a script reads and
+writes UFS files as the user of the request. See
+[test/live/README.md](test/live/README.md).
+
 ## Installing / activating
 
 HTTPLUA needs HTTPD 4.7.0 or later and UFSD 2.0. It works on the UFS session
