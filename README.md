@@ -43,6 +43,8 @@ Dependencies (`mbt.toml`): `lua370` (the Lua engine, statically linked),
 
 ## Installing / activating
 
+HTTPLUA needs HTTPD 4.6.0 or later.
+
 1. Copy the `HTTPLUA` member from the deploy LINKLIB into httpd's load library
    (e.g. `HTTPD.LINKLIBT`).
 2. Configure routing + the script root in the httpd parmlib member (`DD:HTTPPRM`):
