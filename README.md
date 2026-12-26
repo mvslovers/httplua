@@ -133,9 +133,7 @@ whatever `CODEPAGE=` says, so copy `.html`, `.css` and the like with
 
 ### When a script does not load
 
-The client still gets status 200, with the text `Well this is weird, that Lua
-script "/www/app.lua" didn't return any output.` The console shows the reason
-that Lua gives, in the messages `HTTPD417E` and `HTTPD418E`.
+A script that Lua cannot compile is a script that fails: see the next section.
 
 ## When a script fails
 
