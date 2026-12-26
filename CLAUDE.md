@@ -44,6 +44,9 @@ use a gitignored `.mbt/deps.local.toml` `[override]` pointing at `../lua370`.
 
 - **httplua.c** — the CGI handler (`@@CRT0` entry via cgistart): resolves the
   script, sets up the Lua state, runs the script, streams stdout/stderr back.
+- **ufsio.c** — the UFS side of the Lua `io` library used by `liolib.c`: which
+  names are UFS paths, the modes UFS allows, and the operations on an open UFS
+  file. Portable C, driven by the host test `TSTUFSIO`.
 - **cgihttpc.c / cgihttpd.c** — glue returning the httpd `HTTPC`/`HTTPD` from
   the CRT app slots.
 - **lauxlib.c / liolib.c / loadlib.c** — CGI-patched copies of the matching Lua

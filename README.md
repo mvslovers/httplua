@@ -107,6 +107,34 @@ as `/www/lib/?.lua`. httplua reads it from the `SYSENV` or `ENVIRON` DD of
 HTTPD. It applies to `require` only and has no part in choosing the script of a
 request.
 
+## Files in a script
+
+`io.open()`, `io.lines()`, `io.input()` and `io.output()` take a file in UFS or
+an MVS data set or DD name. The name decides which, and only that one is tried:
+
+| Name | Opens |
+|---|---|
+| has a `/`: `/data/list.txt` | a file in UFS |
+| starts with `'`, `DD:` or `*` | a data set, DD or SYSOUT |
+| anything else: `SYS2.PARMLIB(X)`, `list.txt` | a data set |
+
+Give a UFS file as a path with a `/`. A UFS file is opened with the rights of
+the user of the request; on a public route that is nobody.
+
+Limits of UFS files:
+
+- **The modes are `r` and `w`** (also `rb`, `wb`). `w` empties an existing file.
+  Appending and update are not supported: `a` and every `+` mode are refused
+  before the file is touched.
+- `f:seek()` is not supported and returns an error.
+- `f:setvbuf()` is accepted and changes nothing: every write is passed to UFSD
+  at once.
+
+A failed call returns `nil`, a message such as
+`/data/list.txt: permission denied` and a number; `io.lines()`, `io.input()` and
+`io.output()` raise an error when they cannot open a file. When a write fails, for example on a full
+file system, later writes, `flush` and `close` of that file report it too.
+
 ## Acknowledgments
 
 Built on **httpd** and the **lua370** Lua port (originally by Michael Dean
