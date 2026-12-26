@@ -45,6 +45,11 @@ rent = false          # mbtcheck.h keeps file-static counters
 [test.TSTDSPTH]
 rent = false          # mbtcheck.h keeps file-static counters
 
+# TSTTMPDS: #49 -- the temporary data set names of concurrent requests differ.
+# Portable C; the TU #includes src/tmpdsn.c -- do not list tmpdsn.c here.
+[test.TSTTMPDS]
+rent = false          # mbtcheck.h keeps file-static counters
+
 # TSTUFSPM: #43 -- makes the two files test/live/ufs-user.py works on, with
 # their modes. MVS only: it needs a running UFSD and ends with 0, doing
 # nothing, where the directory /luatest is missing.

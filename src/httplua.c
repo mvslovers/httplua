@@ -5,9 +5,11 @@
 #include <mvs/wto.h>
 #include <mvs/thread.h>
 #include <mvs/link.h>
+#include <mvs/xmem.h>
 #include <ext/strutil.h>
 #include "libufs.h"
 #include "dspath.h"
+#include "tmpdsn.h"
 #include "httpcgi.h"
 #include <mvs/dynalloc.h>
 #include <buildstamp.h>
@@ -35,7 +37,8 @@ extern int  __svc99(void *rb);
 #define httpx http_get_httpx(httpd)
 
 static int alloc_dummy(char *ddname);
-static int alloc_temp(char *ddname, const char *tmpname);
+static int alloc_temp(char *ddname, int stream);
+static void alloc_failed(const char *purpose, const RB99 *rb99);
 static int free_alloc(const char *ddname);
 static int process_stdout(HTTPD *httpd, HTTPC *httpc);
 static int process_stderr(HTTPD *httpd, HTTPC *httpc, const char *script);
@@ -44,6 +47,7 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script);
 static const char *server_env(void *ctx, const char *name);
 static void no_script(HTTPC *httpc);
 static void no_ufs(HTTPC *httpc);
+static void not_started(HTTPC *httpc);
 static int script_failed(lua_State *L, HTTPC *httpc, const char *script);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
@@ -60,9 +64,10 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   CLIBGRT *grt = __grtget();
   HTTPD *httpd = NULL;
   HTTPC *httpc = NULL;
-  char ddstdin[12] = "DD:xxxxxxxx";
-  char ddstdout[12] = "DD:xxxxxxxx";
-  char ddstderr[12] = "DD:xxxxxxxx";
+  /* a ddname follows "DD:" only once it is allocated */
+  char ddstdin[12] = "DD:";
+  char ddstdout[12] = "DD:";
+  char ddstderr[12] = "DD:";
   int x;
   int argc;
   unsigned u;
@@ -123,23 +128,31 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
 
   rc = alloc_dummy(&ddstdin[3]);
   // wtof("%s: stdin %s", __func__, ddstdin);
-  if (rc)
+  if (rc) {
+    not_started(httpc);
     goto quit;
+  }
 
-  rc = alloc_temp(&ddstdout[3], "STDOUT");
+  rc = alloc_temp(&ddstdout[3], TMPDSN_STDOUT);
   // wtof("%s: stdout %s", __func__, ddstdout);
-  if (rc)
+  if (rc) {
+    not_started(httpc);
     goto quit;
+  }
 
-  rc = alloc_temp(&ddstderr[3], "STDERR");
+  rc = alloc_temp(&ddstderr[3], TMPDSN_STDERR);
   // wtof("%s: stderr %s", __func__, ddstderr);
-  if (rc)
+  if (rc) {
+    not_started(httpc);
     goto quit;
+  }
 
   stdout = fopen(ddstdout, "w");
   // wtof("%s: stdout 0x%08X", __func__, stdout);
   if (!stdout) {
     wtof("Unable to open STDOUT %s", ddstdout);
+    rc = 8;
+    not_started(httpc);
     goto quit;
   }
 
@@ -147,6 +160,8 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   // wtof("%s: stderr 0x%08X", __func__, stderr);
   if (!stderr) {
     wtof("Unable to open STDERR %s", ddstderr);
+    rc = 8;
+    not_started(httpc);
     goto quit;
   }
 
@@ -158,6 +173,8 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   }
   if (!stdin) {
     wtof("Unable to open STDIN %s", ddstdin);
+    rc = 8;
+    not_started(httpc);
     goto quit;
   }
 
@@ -250,10 +267,13 @@ quit:
     fclose(stderr);
   }
 
-  /* release allocations */
-  free_alloc(&ddstdin[3]);
-  free_alloc(&ddstdout[3]);
-  free_alloc(&ddstderr[3]);
+  /* release the allocations there are */
+  if (ddstdin[3])
+    free_alloc(&ddstdin[3]);
+  if (ddstdout[3])
+    free_alloc(&ddstdout[3]);
+  if (ddstderr[3])
+    free_alloc(&ddstderr[3]);
 
   __exit(rc);
   return (rc);
@@ -380,6 +400,23 @@ static void no_ufs(HTTPC *httpc) {
   http_printf(httpc, "\r\n");
   http_printf(httpc, "503 file system not available: "
               "UFSD not reachable or a different level\n");
+}
+
+/* The request cannot get its STDIN, STDOUT or STDERR: the script is not run.
+   The console says why, the client only that it was not.  Called outside
+   HTTPD there is no client to answer. */
+static void not_started(HTTPC *httpc) {
+  HTTPD *httpd;
+
+  if (!httpc || httpc->resp)
+    return;
+  httpd = httpc->httpd; /* the http_*() macros go through it */
+
+  http_resp(httpc, 500);
+  http_printf(httpc, "Content-Type: text/plain\r\n");
+  http_printf(httpc, "\r\n");
+  http_printf(httpc, "500 script not started\n");
+  httpc->state = CSTATE_DONE;
 }
 
 /* The script did not compile or ended with an error.  Unless a status is
@@ -953,18 +990,30 @@ quit:
   return err;
 }
 
-static int alloc_temp(char *ddname, const char *tmpname) {
+/* one console message for an allocation that did not happen; error and info
+   are 0 when the request block never reached SVC 99 */
+static void alloc_failed(const char *purpose, const RB99 *rb99) {
+  wtof("HTTPD502E HTTPLUA: %s not allocated, SVC 99 error=%04X info=%04X",
+       purpose, (unsigned)(unsigned short)rb99->error,
+       (unsigned)(unsigned short)rb99->info);
+}
+
+static int alloc_temp(char *ddname, int stream) {
   int err = 1;
   unsigned count = 0;
   TXT99 **txt99 = NULL;
   RB99 rb99 = {.len = 0};
-  char tempname[40];
+  char tempname[TMPDSN_SIZE];
+  unsigned *psa = 0;
+  unsigned short *ascb;
 
   // wtof("%s: enter ddname=\"%s\"", __func__, ddname);
-  if (!tmpname)
-    tmpname = "TEMP";
-  snprintf(tempname, sizeof(tempname), "&%s", tmpname);
-  tempname[sizeof(tempname) - 1] = 0;
+
+  /* A name of its own for this request: MVS adds only date, second and job
+     name to it, so a fixed one is the same for two servers of one job name. */
+  ascb = __ascb(0);
+  tmpdsn(tempname, stream, ascb[0x24 / 2] /* ASCBASID */,
+         psa[0x21c / 4] /* PSATOLD: the TCB of this task */);
 
   /* we want the DDNAME returned to us */
   err = __txrddn(&txt99, NULL);
@@ -1034,6 +1083,8 @@ static int alloc_temp(char *ddname, const char *tmpname) {
   memcpy(ddname, txt99[0]->text, 8);
 
 quit:
+  if (err)
+    alloc_failed(stream == TMPDSN_STDERR ? "STDERR" : "STDOUT", &rb99);
   if (txt99)
     FreeTXT99Array(&txt99);
 
@@ -1082,6 +1133,8 @@ static int alloc_dummy(char *ddname) {
   memcpy(ddname, txt99[0]->text, 8);
 
 quit:
+  if (err)
+    alloc_failed("STDIN", &rb99);
   if (txt99)
     FreeTXT99Array(&txt99);
 
