@@ -32,6 +32,12 @@ sources = ["src/*.c"]
 rent = false
 reus = false
 
+# TSTUFSIO: #36 -- which names go to UFS, which modes are refused there, and
+# the operations on an open UFS file. Portable C; the TU brings a small libufs
+# of its own and #includes src/ufsio.c -- do not list ufsio.c here.
+[test.TSTUFSIO]
+rent = false          # mbtcheck.h keeps file-static counters
+
 # TSTDSPTH: #22 -- a script path of 256 characters or more must not be copied
 # into main_lua()'s dataset[256]; and only the script the server names is run.
 # Portable C (`mbt test`); the TU #includes src/dspath.c so it drives the real

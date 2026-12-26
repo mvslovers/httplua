@@ -30,21 +30,7 @@
 #include <mvs/wto.h>
 #include "libufs.h"
 #include "httpcgi.h"
-
-static UFSFILE *get_ufsfile(FILE *fp)
-{
-	unsigned	x = (unsigned)fp;
-	UFSFILE 	*f = NULL;
-	
-	if (x & 0x80000000) {
-		f = (UFSFILE *) (x & 0x7FFFFFFF);
-	}
-	
-	return f;
-}
-
-
-
+#include "ufsio.h"
 
 /*
 ** Change this macro to accept other modes for 'fopen' besides
@@ -173,12 +159,23 @@ static int l_checkmode (const char *mode) {
 #define IO_OUTPUT	(IO_PREFIX "output")
 
 
-typedef luaL_Stream LStream;
+/*
+** A file handle: the two members of luaL_Stream, then the UFS file.  A
+** handle has one of the two: 'f', a stream of the C library, or 'u.fp', a
+** file in UFS.  'f' is NULL for a UFS file.
+*/
+typedef struct LStream {
+  FILE *f;
+  lua_CFunction closef;
+  UFSIO u;
+} LStream;
 
 
 #define tolstream(L)	((LStream *)luaL_checkudata(L, 1, LUA_FILEHANDLE))
 
 #define isclosed(p)	((p)->closef == NULL)
+
+#define isufs(p)	((p)->u.fp != NULL)
 
 
 static int io_type (lua_State *L) {
@@ -200,17 +197,33 @@ static int f_tostring (lua_State *L) {
   if (isclosed(p))
     lua_pushliteral(L, "file (closed)");
   else
-    lua_pushfstring(L, "file (%p)", p->f);
+    lua_pushfstring(L, "file (%p)", isufs(p) ? (void *)p->u.fp : (void *)p->f);
   return 1;
 }
 
 
-static FILE *tofile (lua_State *L) {
+static LStream *tofile (lua_State *L) {
   LStream *p = tolstream(L);
   if (l_unlikely(isclosed(p)))
     luaL_error(L, "attempt to use a closed file");
-  lua_assert(p->f);
-  return p->f;
+  lua_assert(p->f || isufs(p));
+  return p;
+}
+
+
+/*
+** fail, message and UFSD code, in the shape of luaL_fileresult
+*/
+static int ufs_fail (lua_State *L, int rc, const char *fname) {
+  char buf[32];
+  const char *why = ufsio_reason(rc, buf, sizeof(buf));
+  luaL_pushfail(L);
+  if (fname)
+    lua_pushfstring(L, "%s: %s", fname, why);
+  else
+    lua_pushstring(L, why);
+  lua_pushinteger(L, rc);
+  return 3;
 }
 
 
@@ -222,6 +235,8 @@ static FILE *tofile (lua_State *L) {
 static LStream *newprefile (lua_State *L) {
   LStream *p = (LStream *)lua_newuserdatauv(L, sizeof(LStream), 0);
   p->closef = NULL;  /* mark file handle as 'closed' */
+  p->f = NULL;
+  memset(&p->u, 0, sizeof(p->u));
   luaL_setmetatable(L, LUA_FILEHANDLE);
   return p;
 }
@@ -255,7 +270,7 @@ static int io_close (lua_State *L) {
 
 static int f_gc (lua_State *L) {
   LStream *p = tolstream(L);
-  if (!isclosed(p) && p->f != NULL)
+  if (!isclosed(p) && (p->f != NULL || isufs(p)))
     aux_close(L);  /* ignore closed and incompletely open files */
   return 0;
 }
@@ -267,11 +282,11 @@ static int f_gc (lua_State *L) {
 static int io_fclose (lua_State *L) 
 {
 	LStream *p 		= tolstream(L);
-	UFSFILE	*ufp	= get_ufsfile(p->f);
 	int 	res 	= 0;
 
-	if (ufp) {
-		ufs_fclose(&ufp);
+	if (isufs(p)) {
+		res = ufsio_close(&p->u);
+		if (res) return ufs_fail(L, res, NULL);
 	}
 	else {
 		res = fclose(p->f);
@@ -285,60 +300,67 @@ static LStream *newfile (lua_State *L)
 {
 	LStream *p 	= newprefile(L);
 
-	p->f 		= NULL;
 	p->closef 	= &io_fclose;
 
 	return p;
 }
 
 
+/*
+** Open 'fname' on the way its name asks for, never on both: a UFS path only
+** in UFS, anything else only with fopen().  Returns 0, or the number of
+** results of a failed open: fail, message, code.
+*/
+static int openfile (lua_State *L, LStream *p, const char *fname,
+                     const char *mode)
+{
+	CLIBCRT	*crt;
+	int		rc;
+
+	if (!ufsio_is_path(fname)) {
+		p->f = fopen(fname, mode);
+		return (p->f == NULL) ? luaL_fileresult(L, 0, fname) : 0;
+	}
+
+	crt = __crtget();
+	rc = ufsio_open(&p->u, crt ? crt->crtufs : NULL, fname, mode);
+	if (rc == UFSIO_BADMODE) {
+		luaL_pushfail(L);
+		lua_pushfstring(L, "%s: mode '%s' is not supported for UFS files",
+						fname, mode);
+		lua_pushinteger(L, EINVAL);
+		return 3;
+	}
+	return rc ? ufs_fail(L, rc, fname) : 0;
+}
+
+
 static void opencheck (lua_State *L, const char *fname, const char *mode) 
 {
-	CLIBCRT	*crt	= __crtget();
-	UFS 	*ufs	= crt ? crt->crtufs : NULL;
-	UFSFILE	*ufp	= NULL;
 	LStream *p 		= newfile(L);
 
-	p->f = NULL;
-	
-	if (ufs) {
-		ufp = ufs_fopen(ufs, fname, mode);
-		if (ufp) p->f = (void*)((unsigned)ufp & 0x80000000);
+	if (l_unlikely(openfile(L, p, fname, mode) != 0)) {
+		char		buf[32];
+		const char	*why = ufsio_is_path(fname)
+			? ufsio_reason((int)lua_tointeger(L, -1), buf, sizeof(buf))
+			: strerror(errno);
+		luaL_error(L, "cannot open file '%s' (%s)", fname, why);
 	}
-	
-	if (!p->f) {
-		p->f = fopen(fname, mode);
-	}
-
-	if (l_unlikely(p->f == NULL))
-		luaL_error(L, "cannot open file '%s' (%s)", fname, strerror(errno));
 }
 
 
 static int io_open (lua_State *L) 
 {
-	CLIBCRT		*crt		= __crtget();
-	UFS 		*ufs		= crt ? crt->crtufs : NULL;
-	UFSFILE		*ufp		= NULL;
 	const char 	*filename 	= luaL_checkstring(L, 1);
 	const char 	*mode 		= luaL_optstring(L, 2, "r");
 	LStream 	*p 			= newfile(L);
 	const char 	*md 		= mode;  /* to traverse/check mode */
+	int			n;
 
 	luaL_argcheck(L, l_checkmode(md), 2, "invalid mode");
 
-	p->f = NULL;
-
-	if (ufs) {
-		ufp = ufs_fopen(ufs, filename, mode);
-		if (ufp) p->f = (void*)((unsigned)ufp & 0x80000000);
-	}
-	
-	if (!p->f) {
-		p->f = fopen(filename, mode);
-	}
-
-	return (p->f == NULL) ? luaL_fileresult(L, 0, filename) : 1;
+	n = openfile(L, p, filename, mode);
+	return n ? n : 1;
 }
 
 
@@ -372,7 +394,7 @@ static int io_tmpfile (lua_State *L)
 }
 
 
-static FILE *getiofile (lua_State *L, const char *findex) 
+static LStream *getiofile (lua_State *L, const char *findex) 
 {
 	LStream *p;
 
@@ -382,7 +404,7 @@ static FILE *getiofile (lua_State *L, const char *findex)
 	if (l_unlikely(isclosed(p)))
 		luaL_error(L, "default %s file is closed", findex + IOPREF_LEN);
 
-	return p->f;
+	return p;
 }
 
 
@@ -494,9 +516,23 @@ static int io_lines (lua_State *L) {
 #endif
 
 
+/* one character from either kind of file, and giving it back */
+static int io_getc (LStream *p) {
+  return isufs(p) ? ufsio_getc(&p->u) : l_getc(p->f);
+}
+
+
+static void io_ungetc (LStream *p, int c) {
+  if (isufs(p))
+    ufsio_ungetc(&p->u, c);
+  else
+    ungetc(c, p->f);  /* no-op when c == EOF */
+}
+
+
 /* auxiliary structure used by 'read_number' */
 typedef struct {
-  FILE *f;  /* file being read */
+  LStream *f;  /* file being read */
   int c;  /* current character (look ahead) */
   int n;  /* number of elements in buffer 'buff' */
   char buff[L_MAXLENNUM + 1];  /* +1 for ending '\0' */
@@ -513,7 +549,7 @@ static int nextc (RN *rn) {
   }
   else {
     rn->buff[rn->n++] = rn->c;  /* save current char */
-    rn->c = l_getc(rn->f);  /* read next one */
+    rn->c = io_getc(rn->f);  /* read next one */
     return 1;
   }
 }
@@ -545,7 +581,7 @@ static int readdigits (RN *rn, int hex) {
 ** Then it calls 'lua_stringtonumber' to check whether the format is
 ** correct and to convert it to a Lua number.
 */
-static int read_number (lua_State *L, FILE *f) {
+static int read_number (lua_State *L, LStream *f) {
   RN rn;
   int count = 0;
   int hex = 0;
@@ -553,8 +589,7 @@ static int read_number (lua_State *L, FILE *f) {
   rn.f = f; rn.n = 0;
   decp[0] = lua_getlocaledecpoint();  /* get decimal point from locale */
   decp[1] = '.';  /* always accept a dot */
-  l_lockfile(rn.f);
-  do { rn.c = l_getc(rn.f); } while (isspace(rn.c));  /* skip spaces */
+  do { rn.c = io_getc(rn.f); } while (isspace(rn.c));  /* skip spaces */
   test2(&rn, "-+");  /* optional sign */
   if (test2(&rn, "00")) {
     if (test2(&rn, "xX")) hex = 1;  /* numeral is hexadecimal */
@@ -567,8 +602,7 @@ static int read_number (lua_State *L, FILE *f) {
     test2(&rn, "-+");  /* exponent sign */
     readdigits(&rn, 0);  /* exponent digits */
   }
-  ungetc(rn.c, rn.f);  /* unread look-ahead char */
-  l_unlockfile(rn.f);
+  io_ungetc(rn.f, rn.c);  /* unread look-ahead char */
   rn.buff[rn.n] = '\0';  /* finish string */
   if (l_likely(lua_stringtonumber(L, rn.buff)))
     return 1;  /* ok, it is a valid number */
@@ -579,35 +613,26 @@ static int read_number (lua_State *L, FILE *f) {
 }
 
 
-static int test_eof (lua_State *L, FILE *f) 
+static int test_eof (lua_State *L, LStream *f) 
 {
-	UFSFILE 	*ufp = get_ufsfile(f);
-	int 		c;
+	int 		c = io_getc(f);
 
-	if (ufp) {
-		c = ufs_feof(ufp) ? EOF : 0;
-	}
-	else {
-		c = getc(f);
-		ungetc(c, f);  /* no-op when c == EOF */
-	}
+	io_ungetc(f, c);
 
 	lua_pushliteral(L, "");
 	return (c != EOF);
 }
 
 
-static int read_line (lua_State *L, FILE *f, int chop) {
+static int read_line (lua_State *L, LStream *f, int chop) {
   luaL_Buffer b;
   int c = EOF;  /* always set by the loop; -O1 cannot see that */
   luaL_buffinit(L, &b);
   do {  /* may need to read several chunks to get whole line */
     char *buff = luaL_prepbuffer(&b);  /* preallocate buffer space */
     int i = 0;
-    l_lockfile(f);  /* no memory errors can happen inside the lock */
-    while (i < LUAL_BUFFERSIZE && (c = l_getc(f)) != EOF && c != '\n')
+    while (i < LUAL_BUFFERSIZE && (c = io_getc(f)) != EOF && c != '\n')
       buff[i++] = c;  /* read up to end of line or buffer limit */
-    l_unlockfile(f);
     luaL_addsize(&b, i);
   } while (c != EOF && c != '\n');  /* repeat until end of line */
   if (!chop && c == '\n')  /* want a newline and have one? */
@@ -618,20 +643,19 @@ static int read_line (lua_State *L, FILE *f, int chop) {
 }
 
 
-static void read_all (lua_State *L, FILE *f) 
+static void read_all (lua_State *L, LStream *f) 
 {
-	UFSFILE	*ufp	= get_ufsfile(f);
 	size_t nr;
 	luaL_Buffer b;
 	luaL_buffinit(L, &b);
 
 	do {  /* read file in chunks of LUAL_BUFFERSIZE bytes */
 		char *p = luaL_prepbuffer(&b);
-		if (ufp) {
-			nr = ufs_fread(p, sizeof(char), LUAL_BUFFERSIZE, ufp);
+		if (isufs(f)) {
+			nr = ufsio_read(&f->u, p, LUAL_BUFFERSIZE);
 		}
 		else {
-			nr = fread(p, sizeof(char), LUAL_BUFFERSIZE, f);
+			nr = fread(p, sizeof(char), LUAL_BUFFERSIZE, f->f);
 		}
 		luaL_addsize(&b, nr);
 	} while (nr == LUAL_BUFFERSIZE);
@@ -640,20 +664,19 @@ static void read_all (lua_State *L, FILE *f)
 }
 
 
-static int read_chars (lua_State *L, FILE *f, size_t n) 
+static int read_chars (lua_State *L, LStream *f, size_t n) 
 {
-	UFSFILE *ufp	= get_ufsfile(f);
 	size_t nr;  /* number of chars actually read */
 	char *p;
 	luaL_Buffer b;
 
 	luaL_buffinit(L, &b);
 	p = luaL_prepbuffsize(&b, n);  /* prepare buffer to read whole block */
-	if (ufp) {
-		nr = ufs_fread(p, sizeof(char), n, ufp);  /* try to read 'n' chars */
+	if (isufs(f)) {
+		nr = ufsio_read(&f->u, p, n);  /* try to read 'n' chars */
 	}
 	else {
-		nr = fread(p, sizeof(char), n, f);  /* try to read 'n' chars */
+		nr = fread(p, sizeof(char), n, f->f);  /* try to read 'n' chars */
 	}
 	luaL_addsize(&b, nr);
 	luaL_pushresult(&b);  /* close buffer */
@@ -661,17 +684,16 @@ static int read_chars (lua_State *L, FILE *f, size_t n)
 }
 
 
-static int g_read (lua_State *L, FILE *f, int first) 
+static int g_read (lua_State *L, LStream *f, int first) 
 {
-	UFSFILE	*ufp	= get_ufsfile(f);
 	int 	nargs 	= lua_gettop(L) - 1;
 	int 	n, success;
 
-	if (ufp) {
-		ufs_clearerr(ufp);
+	if (isufs(f)) {
+		ufsio_clear(&f->u);
 	}
 	else {
-		clearerr(f);
+		clearerr(f->f);
 	}
 	
 	if (nargs == 0) {  /* no arguments? */
@@ -711,8 +733,13 @@ static int g_read (lua_State *L, FILE *f, int first)
 		}
 	}
 
-	if (ferror(f))
+	if (isufs(f)) {
+		int rc = ufsio_error(&f->u);
+		if (rc) return ufs_fail(L, rc, NULL);
+	}
+	else if (ferror(f->f)) {
 		return luaL_fileresult(L, 0, NULL);
+	}
 
 	if (!success) {
 		lua_pop(L, 1);  /* remove last result */
@@ -746,7 +773,7 @@ static int io_readline (lua_State *L) {
   luaL_checkstack(L, n, "too many arguments");
   for (i = 1; i <= n; i++)  /* push arguments to 'g_read' */
     lua_pushvalue(L, lua_upvalueindex(3 + i));
-  n = g_read(L, p->f, 2);  /* 'n' is number of results */
+  n = g_read(L, p, 2);  /* 'n' is number of results */
   lua_assert(n > 0);  /* should return at least a nil */
   if (lua_toboolean(L, -n))  /* read at least one value? */
     return n;  /* return them */
@@ -767,15 +794,16 @@ static int io_readline (lua_State *L) {
 /* }====================================================== */
 
 
-static int g_write (lua_State *L, FILE *f, int arg) 
+static int g_write (lua_State *L, LStream *p, int arg) 
 {
-	UFSFILE *ufp	= get_ufsfile(f);
+	FILE	*f		= p->f;
 	int 	nargs 	= lua_gettop(L) - arg;
 	int 	status 	= 1;
 	int		len;
 	char    buf[256];
 
-	if (ufp) {
+	if (isufs(p)) {
+		ufsio_clear(&p->u);
 		for (; nargs--; arg++) {
 			if (lua_type(L, arg) == LUA_TNUMBER) {
 				/* optimization: could be done exactly as for strings */
@@ -785,31 +813,33 @@ static int g_write (lua_State *L, FILE *f, int arg)
 					: sprintf(buf, LUA_NUMBER_FMT,
 								(LUAI_UACNUMBER)lua_tonumber(L, arg));
 				len = strlen(buf);
-				status = status && (ufs_fwrite(buf, sizeof(char), len, ufp) == (UINT32)len);
+				status = status && ufsio_write(&p->u, buf, len);
 			}
 			else {
 				size_t l;
 				const char *s = luaL_checklstring(L, arg, &l);
-				status = status && (ufs_fwrite((char*)s, sizeof(char), l, ufp) == l);
+				status = status && ufsio_write(&p->u, s, l);
 			}
 		}
+		if (l_unlikely(!status))
+			return ufs_fail(L, ufsio_error(&p->u), NULL);
+		return 1;  /* file handle already on stack top */
 	}
-	else {
-		for (; nargs--; arg++) {
-			if (lua_type(L, arg) == LUA_TNUMBER) {
-				/* optimization: could be done exactly as for strings */
-				len = lua_isinteger(L, arg)
-					? fprintf(f, LUA_INTEGER_FMT,
-								(LUAI_UACINT)lua_tointeger(L, arg))
-					: fprintf(f, LUA_NUMBER_FMT,
-								(LUAI_UACNUMBER)lua_tonumber(L, arg));
-				status = status && (len > 0);
-			}
-			else {
-				size_t l;
-				const char *s = luaL_checklstring(L, arg, &l);
-				status = status && (fwrite(s, sizeof(char), l, f) == l);
-			}
+
+	for (; nargs--; arg++) {
+		if (lua_type(L, arg) == LUA_TNUMBER) {
+			/* optimization: could be done exactly as for strings */
+			len = lua_isinteger(L, arg)
+				? fprintf(f, LUA_INTEGER_FMT,
+							(LUAI_UACINT)lua_tointeger(L, arg))
+				: fprintf(f, LUA_NUMBER_FMT,
+							(LUAI_UACNUMBER)lua_tonumber(L, arg));
+			status = status && (len > 0);
+		}
+		else {
+			size_t l;
+			const char *s = luaL_checklstring(L, arg, &l);
+			status = status && (fwrite(s, sizeof(char), l, f) == l);
 		}
 	}
   
@@ -825,26 +855,32 @@ static int io_write (lua_State *L) {
 
 
 static int f_write (lua_State *L) {
-  FILE *f = tofile(L);
+  LStream *p = tofile(L);
   lua_pushvalue(L, 1);  /* push file at the stack top (to be returned) */
-  return g_write(L, f, 2);
+  return g_write(L, p, 2);
 }
 
 
 static int f_seek (lua_State *L) {
   static const int mode[] = {SEEK_SET, SEEK_CUR, SEEK_END};
   static const char *const modenames[] = {"set", "cur", "end", NULL};
-  FILE *f = tofile(L);
+  LStream *p = tofile(L);
   int op = luaL_checkoption(L, 2, "cur", modenames);
   lua_Integer p3 = luaL_optinteger(L, 3, 0);
   l_seeknum offset = (l_seeknum)p3;
   luaL_argcheck(L, (lua_Integer)offset == p3, 3,
                   "not an integer in proper range");
-  op = l_fseek(f, offset, mode[op]);
+  if (isufs(p)) {  /* libufs can neither position nor tell */
+    luaL_pushfail(L);
+    lua_pushliteral(L, "seek is not supported on UFS files");
+    lua_pushinteger(L, EINVAL);
+    return 3;
+  }
+  op = l_fseek(p->f, offset, mode[op]);
   if (l_unlikely(op))
     return luaL_fileresult(L, 0, NULL);  /* error */
   else {
-    lua_pushinteger(L, (lua_Integer)l_ftell(f));
+    lua_pushinteger(L, (lua_Integer)l_ftell(p->f));
     return 1;
   }
 }
@@ -853,36 +889,36 @@ static int f_seek (lua_State *L) {
 static int f_setvbuf (lua_State *L) {
   static const int mode[] = {_IONBF, _IOFBF, _IOLBF};
   static const char *const modenames[] = {"no", "full", "line", NULL};
-  FILE *f = tofile(L);
+  LStream *p = tofile(L);
   int op = luaL_checkoption(L, 2, NULL, modenames);
   lua_Integer sz = luaL_optinteger(L, 3, LUAL_BUFFERSIZE);
-  int res = setvbuf(f, NULL, mode[op], (size_t)sz);
+  int res = 0;
+  /* a UFS write goes to the server at once: every mode is satisfied */
+  if (!isufs(p))
+    res = setvbuf(p->f, NULL, mode[op], (size_t)sz);
   return luaL_fileresult(L, res == 0, NULL);
 }
 
 
-
-static int io_flush (lua_State *L) 
+static int g_flush (lua_State *L, LStream *p) 
 {
-	FILE 	*f 		= getiofile(L, IO_OUTPUT);
-	UFSFILE *ufp 	= get_ufsfile(f);
-	int		status	= 0;
-
-	if (ufp) {
-		ufs_fsync(ufp);
-		status = ufs_ferror(ufp);
-	}
-	else {
-		status = fflush(f);
+	if (isufs(p)) {
+		int rc = ufsio_flush(&p->u);
+		if (rc) return ufs_fail(L, rc, NULL);
+		return luaL_fileresult(L, 1, NULL);
 	}
 
-	return luaL_fileresult(L, status == 0, NULL);
+	return luaL_fileresult(L, fflush(p->f) == 0, NULL);
 }
 
 
-static int f_flush (lua_State *L) 
-{
-	return luaL_fileresult(L, fflush(tofile(L)) == 0, NULL);
+static int io_flush (lua_State *L) {
+  return g_flush(L, getiofile(L, IO_OUTPUT));
+}
+
+
+static int f_flush (lua_State *L) {
+  return g_flush(L, tofile(L));
 }
 
 
