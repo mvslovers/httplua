@@ -43,7 +43,9 @@ Dependencies (`mbt.toml`): `lua370` (the Lua engine, statically linked),
 
 ## Installing / activating
 
-HTTPLUA needs HTTPD 4.6.0 or later.
+HTTPLUA needs HTTPD 4.7.0 or later and UFSD 2.0. It works on the UFS session
+that HTTPD gives it, so both have to be built against libufs 2.0; a build of
+HTTPLUA for UFSD 1.x does not belong under such an HTTPD.
 
 1. Copy the `HTTPLUA` member from the deploy LINKLIB into httpd's load library
    (e.g. `HTTPD.LINKLIBT`).
