@@ -118,7 +118,8 @@ int ufsio_write(UFSIO *u, const char *buf, size_t n)
   }
   if (u->werr)
     return 0;
-  if (ufs_fwrite((void *)buf, 1, (UINT32)n, u->fp) != (UINT32)n) {
+  /* ufs_fwrite() only reads the buffer, its prototype lacks the const */
+  if (ufs_fwrite((void *)(size_t)buf, 1, (UINT32)n, u->fp) != (UINT32)n) {
     rc = ufs_ferror(u->fp);
     u->werr = rc ? rc : UFSIO_SHORTWRITE;
     return 0;

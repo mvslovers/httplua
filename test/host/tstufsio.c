@@ -44,12 +44,16 @@ typedef struct {
   UFS *ufs;
   int pos;
   char rbuf[RAHEAD];
-  int rpos, rlen;
-  int eof, err;
+  int rpos;
+  int rlen;
+  int eof;
+  int err;
 } UFSFILE;
 
 static UFSFILE the_file;
-static int fopens, fcloses, last_rc;
+static int fopens;
+static int fcloses;
+static int last_rc;
 
 static UFSFILE *ufs_fopen(UFS *ufs, const char *path, const char *mode) {
   (void)path;
@@ -68,14 +72,16 @@ static UFSFILE *ufs_fopen(UFS *ufs, const char *path, const char *mode) {
   return &the_file;
 }
 
-static int ufs_last_rc(UFS *ufs) { (void)ufs; return last_rc; }
+static int ufs_last_rc(const UFS *ufs) { (void)ufs; return last_rc; }
 static void ufs_fclose(UFSFILE **f) { fcloses++; *f = NULL; }
 static void ufs_fsync(UFSFILE *f) { (void)f; }
-static INT32 ufs_ferror(UFSFILE *f) { return f->err; }
+static INT32 ufs_ferror(const UFSFILE *f) { return f->err; }
 static void ufs_clearerr(UFSFILE *f) { f->eof = 0; f->err = 0; }
 
 static INT32 ufs_fgetc(UFSFILE *f) {
-  if (f->rpos >= f->rlen) {
+  if (!f)
+    return UFS_EOF;
+  if (f->rpos >= f->rlen || f->rpos >= RAHEAD) {
     int n = f->ufs->len - f->pos;
     if (f->eof)
       return UFS_EOF;

@@ -631,8 +631,12 @@ static int read_line (lua_State *L, LStream *f, int chop) {
   do {  /* may need to read several chunks to get whole line */
     char *buff = luaL_prepbuffer(&b);  /* preallocate buffer space */
     int i = 0;
-    while (i < LUAL_BUFFERSIZE && (c = io_getc(f)) != EOF && c != '\n')
-      buff[i++] = c;  /* read up to end of line or buffer limit */
+    while (i < LUAL_BUFFERSIZE) {  /* up to end of line or buffer limit */
+      c = io_getc(f);
+      if (c == EOF || c == '\n')
+        break;
+      buff[i++] = c;
+    }
     luaL_addsize(&b, i);
   } while (c != EOF && c != '\n');  /* repeat until end of line */
   if (!chop && c == '\n')  /* want a newline and have one? */
@@ -681,6 +685,17 @@ static int read_chars (lua_State *L, LStream *f, size_t n)
 	luaL_addsize(&b, nr);
 	luaL_pushresult(&b);  /* close buffer */
 	return (nr > 0);  /* true iff read something */
+}
+
+
+/* 0 when the reads went well, else the number of results of the failure */
+static int read_failed (lua_State *L, LStream *f) 
+{
+	if (isufs(f)) {
+		int rc = ufsio_error(&f->u);
+		return rc ? ufs_fail(L, rc, NULL) : 0;
+	}
+	return ferror(f->f) ? luaL_fileresult(L, 0, NULL) : 0;
 }
 
 
@@ -733,12 +748,9 @@ static int g_read (lua_State *L, LStream *f, int first)
 		}
 	}
 
-	if (isufs(f)) {
-		int rc = ufsio_error(&f->u);
-		if (rc) return ufs_fail(L, rc, NULL);
-	}
-	else if (ferror(f->f)) {
-		return luaL_fileresult(L, 0, NULL);
+	{
+		int failed = read_failed(L, f);
+		if (failed) return failed;
 	}
 
 	if (!success) {
@@ -765,13 +777,12 @@ static int f_read (lua_State *L) {
 */
 static int io_readline (lua_State *L) {
   LStream *p = (LStream *)lua_touserdata(L, lua_upvalueindex(1));
-  int i;
   int n = (int)lua_tointeger(L, lua_upvalueindex(2));
   if (isclosed(p))  /* file is already closed? */
     return luaL_error(L, "file is already closed");
   lua_settop(L , 1);
   luaL_checkstack(L, n, "too many arguments");
-  for (i = 1; i <= n; i++)  /* push arguments to 'g_read' */
+  for (int i = 1; i <= n; i++)  /* push arguments to 'g_read' */
     lua_pushvalue(L, lua_upvalueindex(3 + i));
   n = g_read(L, p, 2);  /* 'n' is number of results */
   lua_assert(n > 0);  /* should return at least a nil */
@@ -794,37 +805,47 @@ static int io_readline (lua_State *L) {
 /* }====================================================== */
 
 
+static int write_ufs (lua_State *L, LStream *p, int arg) 
+{
+	int 	nargs 	= lua_gettop(L) - arg;
+	int 	status 	= 1;
+	int		len;
+	char    buf[256];
+
+	ufsio_clear(&p->u);
+	for (; nargs--; arg++) {
+		if (lua_type(L, arg) == LUA_TNUMBER) {
+			/* optimization: could be done exactly as for strings */
+			len = lua_isinteger(L, arg)
+				? sprintf(buf, LUA_INTEGER_FMT,
+							(LUAI_UACINT)lua_tointeger(L, arg))
+				: sprintf(buf, LUA_NUMBER_FMT,
+							(LUAI_UACNUMBER)lua_tonumber(L, arg));
+			len = strlen(buf);
+			status = status && ufsio_write(&p->u, buf, len);
+		}
+		else {
+			size_t l;
+			const char *s = luaL_checklstring(L, arg, &l);
+			status = status && ufsio_write(&p->u, s, l);
+		}
+	}
+
+	if (l_unlikely(!status))
+		return ufs_fail(L, ufsio_error(&p->u), NULL);
+	return 1;  /* file handle already on stack top */
+}
+
+
 static int g_write (lua_State *L, LStream *p, int arg) 
 {
 	FILE	*f		= p->f;
 	int 	nargs 	= lua_gettop(L) - arg;
 	int 	status 	= 1;
 	int		len;
-	char    buf[256];
 
-	if (isufs(p)) {
-		ufsio_clear(&p->u);
-		for (; nargs--; arg++) {
-			if (lua_type(L, arg) == LUA_TNUMBER) {
-				/* optimization: could be done exactly as for strings */
-				len = lua_isinteger(L, arg)
-					? sprintf(buf, LUA_INTEGER_FMT,
-								(LUAI_UACINT)lua_tointeger(L, arg))
-					: sprintf(buf, LUA_NUMBER_FMT,
-								(LUAI_UACNUMBER)lua_tonumber(L, arg));
-				len = strlen(buf);
-				status = status && ufsio_write(&p->u, buf, len);
-			}
-			else {
-				size_t l;
-				const char *s = luaL_checklstring(L, arg, &l);
-				status = status && ufsio_write(&p->u, s, l);
-			}
-		}
-		if (l_unlikely(!status))
-			return ufs_fail(L, ufsio_error(&p->u), NULL);
-		return 1;  /* file handle already on stack top */
-	}
+	if (isufs(p))
+		return write_ufs(L, p, arg);
 
 	for (; nargs--; arg++) {
 		if (lua_type(L, arg) == LUA_TNUMBER) {
