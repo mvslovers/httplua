@@ -100,6 +100,22 @@ MOD=HTTPLUA *.lua     AUTH=BASIC
 - **Do not give a script directly below `DOCROOT` a name that starts with
   `login.` or `favicon.`.**
 
+### While UFSD is not available
+
+While UFSD is stopped, a request for a script is answered
+`503 file system not available`, as HTTPD answers a request for a file. The
+script could not be looked up, so the answer is the same whether it exists or
+not. Once UFSD runs again the same request is served; HTTPD does not have to be
+restarted. The console shows for each such request:
+
+```
+HTTPD503E HTTPLUA: script "/www/hello.lua" not read, file system not available
+```
+
+The answer is also 503 when HTTPD has no file system session for the request for
+another reason: HTTPD runs without UFS, or UFSD refused the identity of the user
+(`HTTPD046E`). HTTPD itself answers 404 for a file in those two cases.
+
 ### Modules loaded with `require`
 
 `CGILUA_PATH` sets Lua's `package.path`, a `;`-separated list of templates such
