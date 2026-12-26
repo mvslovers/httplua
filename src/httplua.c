@@ -554,13 +554,16 @@ static void dumpstack(lua_State *L, const char *funcname) {
   int i;
   int j;
   char buf[256];
+  char num[32];
 
   wtof("%s Stack Dump (%d)", funcname, top);
   for (i = 1, j = -top; i <= top; i++, j++) {
     sprintf(buf, "%3d (%d) %.12s", i, j, luaL_typename(L, i));
     switch (lua_type(L, i)) {
     case LUA_TNUMBER:
-      wtof("%s %g", buf, lua_tonumber(L, i));
+      /* wtof() has no floating point conversions, format the value here */
+      snprintf(num, sizeof(num), "%g", lua_tonumber(L, i));
+      wtof("%s %s", buf, num);
       break;
     case LUA_TSTRING:
       wtof("%s %s", buf, lua_tostring(L, i));
