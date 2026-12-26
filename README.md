@@ -100,7 +100,9 @@ ufsd-utils cp -b app.cp037 web.img:/app.lua
 ```
 
 - `web.img` is the disk image that UFSD mounts at `DOCROOT` (here `/www`), so
-  `web.img:/app.lua` is the script `/www/app.lua`.
+  `web.img:/app.lua` is the script `/www/app.lua`. To make the image, see
+  [Building a Web Root Image](https://mvslovers.readthedocs.io/projects/httpd/en/latest/guide/ug-static.html#ug-static-image)
+  in the HTTPD User's Guide; it needs `ufsd-utils` 2.0.0 or later.
 - The `tr` step is needed. `iconv` writes a line feed as `X'25'`, which does not
   end a line for Lua: the whole file is then one line, and a script that starts
   with a comment does nothing and reports no error.
