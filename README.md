@@ -13,7 +13,8 @@ builds a single load module, **HTTPLUA**.
 
 - Lua 5.4 scripting for HTTP requests (via the embedded lua370 engine)
 - Scripts served from the **UFS** (ufsd), addressed by path
-- EBCDIC-aware — Lua source and output are EBCDIC; httpd handles the wire codepage
+- EBCDIC-aware — scripts are in CP037; httpd translates their output for the
+  client (see [Putting a script into UFS](#putting-a-script-into-ufs))
 
 ## Building
 
@@ -73,7 +74,68 @@ A script at UFS `/www/hello.lua`:
 print("Hello, World!")
 ```
 
-is then reachable at `http://host:port/hello.lua`.
+is then reachable at `http://host:port/hello.lua`. The file has to be in CP037,
+see the next section.
+
+## Putting a script into UFS
+
+HTTPLUA reads a script as it is stored and does not convert it. A script in UFS,
+and a module that it loads with `require`, must be in code page **CP037**, with
+the EBCDIC new line (`X'15'`) at the end of each line.
+
+**`ufsd-utils cp` alone does not store a script like that**, with or without
+`-t`:
+
+| Command | The script is stored in | Result |
+|---|---|---|
+| `ufsd-utils cp -t` | IBM-1047 | `^`, `[` and `]` are other characters for Lua: `t[1]` is a syntax error, and `("ab"):match("^a")` returns `nil` |
+| `ufsd-utils cp` | ASCII, because `.lua` is not one of its text types | syntax error |
+
+Convert the script on your workstation and copy the result in binary:
+
+```sh
+iconv -f ASCII -t IBM037 app.lua > app.tmp &&
+LC_ALL=C tr '\045' '\025' < app.tmp > app.cp037 &&
+ufsd-utils cp -b app.cp037 web.img:/app.lua
+```
+
+- `web.img` is the disk image that UFSD mounts at `DOCROOT` (here `/www`), so
+  `web.img:/app.lua` is the script `/www/app.lua`.
+- The `tr` step is needed. `iconv` writes a line feed as `X'25'`, which does not
+  end a line for Lua: the whole file is then one line, and a script that starts
+  with a comment does nothing and reports no error.
+- `app.lua` is ASCII text with LF line ends. `iconv` stops at the first character
+  that is not ASCII, also in a comment, and then nothing is copied.
+- `cp` does not overwrite. To replace a script, remove the old one first:
+  `ufsd-utils rm web.img:/app.lua`.
+
+Then send the image to MVS. The upload replaces the whole disk, so anything that
+was written to it on MVS is lost, and UFSD must not have it mounted: stop UFSD
+(`/P UFSD`), upload, and start it again (`/S UFSD`).
+
+```sh
+ufsd-utils upload --replace --dsn HTTPD.WEBROOT.UFS web.img
+```
+
+Use the data set name of your disk. The connection settings of `upload` are in
+the [ufsd-utils User's Guide](https://github.com/mvslovers/ufsd-utils/blob/main/docs/user-guide.md#upload-an-image-to-mvs).
+
+### Script output
+
+What a script prints is translated with the table that `CODEPAGE=` in the HTTPD
+parmlib member selects. Use `CODEPAGE=CP037`, which is also the default. With
+`IBM1047` or `LEGACY`, the `[`, `]` and `^` that a script prints reach the client
+as other characters.
+
+This is about scripts only. HTTPD sends its static text files as IBM-1047
+whatever `CODEPAGE=` says, so copy `.html`, `.css` and the like with
+`ufsd-utils cp` as usual.
+
+### When a script does not load
+
+The client still gets status 200, with the text `Well this is weird, that Lua
+script "/www/app.lua" didn't return any output.` The console shows the reason
+that Lua gives, in the messages `HTTPD417E` and `HTTPD418E`.
 
 ## Routes and logins
 
