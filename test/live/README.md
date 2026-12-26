@@ -91,3 +91,39 @@ python3 test/live/ufs-user.py http://HOST:PORT --private open
 
 This expects the refusals on `open.lua`, which is open to everybody, so it has to
 end with `RESULT FAILED`.
+
+## `script-error.py`: a script that fails is answered 500
+
+The test asks for `scripterr.lua`, which ends in the way the `case` parameter
+names, and for `scriptsyn.lua`, which does not compile. It checks status and
+body of every case, and that the request after a failing one is answered
+normally. It changes no file.
+
+A script that has used `http.print()` before it fails keeps the status it sent.
+`http.publish()` sends nothing, so it ends in 500 like the other cases.
+
+### Set it up
+
+1. Put both scripts into the document root of HTTPD in CP037, with
+   `ufsd-utils cp -b`:
+
+   ```bash
+   for f in scripterr.lua scriptsyn.lua; do
+     iconv -f ASCII -t IBM037 test/live/$f | LC_ALL=C tr '\045' '\025' > $f.cp037
+     ufsd-utils cp -b $f.cp037 www.img:/$f
+   done
+   ```
+
+2. Give them a public route, with the document root `/www`:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+### Run it
+
+```bash
+python3 test/live/script-error.py http://HOST:PORT
+```
+
+The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.

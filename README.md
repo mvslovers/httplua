@@ -137,6 +137,31 @@ The client still gets status 200, with the text `Well this is weird, that Lua
 script "/www/app.lua" didn't return any output.` The console shows the reason
 that Lua gives, in the messages `HTTPD417E` and `HTTPD418E`.
 
+## When a script fails
+
+A script fails when it does not compile or ends with a Lua error. The client is
+then answered
+
+```
+500 script failed
+```
+
+with `Content-Type: text/plain`. The answer says nothing about the error. What
+the script had written with `print()` or `io.write()` is not sent, also not a
+status line of its own: that output is held back until the script ends.
+
+`http.print()` sends at once. A script that has used it before it fails keeps
+the status that was sent, and the client gets no sign of the error. What it had
+written with `print()` follows the output of `http.print()`.
+
+The reason is on the console, for example:
+
+```
+HTTPD417E Error in CGI Lua script "/www/app.lua"
+HTTPD418E Stack Dump (1)
+  1 (-1) string /www/app.lua:3: boom
+```
+
 ## Routes and logins
 
 httplua runs one file: the script that HTTPD names for the request. HTTPD names

@@ -44,6 +44,7 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script);
 static const char *server_env(void *ctx, const char *name);
 static void no_script(HTTPC *httpc);
 static void no_ufs(HTTPC *httpc);
+static void script_failed(HTTPC *httpc);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
 static int setLuaCPath(lua_State *L, const char *path);
@@ -381,8 +382,23 @@ static void no_ufs(HTTPC *httpc) {
               "UFSD not reachable or a different level\n");
 }
 
+/* The script does not compile or ended with an error.  The text says nothing
+   about it: the reason and the UFS path go to the console only. */
+static void script_failed(HTTPC *httpc) {
+  HTTPD *httpd = httpc->httpd;
+
+  http_resp(httpc, 500);
+  http_printf(httpc, "Content-Type: text/plain\r\n");
+  http_printf(httpc, "\r\n");
+  http_printf(httpc, "500 script failed\n");
+  /* The answer is complete.  From this state on HTTPD refuses output, so a
+     __gc of the script cannot append to it at lua_close(). */
+  httpc->state = CSTATE_DONE;
+}
+
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   int rc = 0;
+  int failed = 0;
   lua_State *L = NULL;
   unsigned lines = 0;
   unsigned errors = 0;
@@ -473,7 +489,15 @@ doit:
   // wtof("%s: calling luaL_dofile(L,\"%s\")", __func__, dataset);
   rc = luaL_dofile(L, dataset);
   if (rc) {
-    const char *s = lua_tostring(L, 1);
+    const char *s;
+
+    /* Answer first: what follows allocates, so the garbage collector may run a
+       __gc of the script that sends output.  A status already sent stays. */
+    if (!httpc->resp) {
+      script_failed(httpc);
+      failed = 1;
+    }
+    s = lua_tostring(L, 1);
     if (s && strstr(s, "cannot open") && strstr(s, "No Error")) {
       wtof("HTTPD417I CGI Lua script \"%s\" does not exist", dataset);
     } else {
@@ -497,9 +521,17 @@ doit:
 	luaL_dostring(L, "print(\"Hello\")");
 #endif /* debugging */
 
-  /* create response using STDOUT dataseet */
-  // wtof("%s: calling process_stdout(httpd, httpc)", __func__);
-  lines = process_stdout(httpd, httpc);
+  if (failed) {
+    /* what print() and io.write() left in STDOUT is not sent */
+    if (stdout) {
+      fclose(stdout);
+      stdout = NULL;
+    }
+  } else {
+    /* create response using STDOUT dataseet */
+    // wtof("%s: calling process_stdout(httpd, httpc)", __func__);
+    lines = process_stdout(httpd, httpc);
+  }
 
   /* process any errors found in STDERR dataset */
   // wtof("%s: calling process_stderr(httpd, httpc, script)", __func__);
