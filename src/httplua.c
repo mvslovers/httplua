@@ -1071,7 +1071,10 @@ static int alloc_temp(char *ddname, int stream) {
   /* construct the request block for dynamic allocation */
   rb99.len = sizeof(RB99);
   rb99.request = S99VRBAL;
-  rb99.flag1 = S99NOCNV;
+  /* S99NOMNT: with no volume that has room, fail here.  Without it SVC 99
+     asks the operator for a device (IEF238D) and the request waits for the
+     reply, with other allocations of the server queued behind it. */
+  rb99.flag1 = S99NOCNV | S99NOMNT;
   rb99.txtptr = txt99;
 
   /* SVC 99 */
