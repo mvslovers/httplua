@@ -33,15 +33,18 @@ are opened with the rights of the user of the request
 (see [Files in a script](#files-in-a-script)).
 
 A known defect ([httpd#176](https://github.com/mvslovers/httpd/issues/176)): the
-identity belongs to the whole address space. mvsMF switches it to its own user
-for as long as its request runs, so a script that runs at the same time opens
-data sets with the rights of that user.
+identity belongs to the whole address space. mvsMF switches it to the user of
+its request. When mvsMF requests overlap, that identity can also stay after they
+have ended. A script can then open data sets with the rights of that user.
 
 **Values from a request.** Everything in `http.vars` that comes from the client
 (`QUERY_…`, `POST_…`, `HTTP_…`, `REQUEST_PATH`) can hold any text. Do not make
 a data set name, or a part of one, from it. Keep the names that the script may
 use in a list in the script and let the value select one of them. A name without
 a `/` is a data set name, so a value used as a whole file name can leave UFS.
+Checking for a `/` is not enough: a name that starts with `'` or `DD:` is not a
+UFS path either. Do not pass such a value to `os.execute()`, `load()`,
+`dofile()` or `require()`: they run a program or Lua code.
 
 **What the server's user ID may do.** What the security system allows this user
 ID, it allows every script.
