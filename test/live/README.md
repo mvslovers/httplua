@@ -173,3 +173,64 @@ minutes on a system with one CPU.
 
 With a module built from sources that lack the fix, a request abends (`503`,
 `S0C4`) or gets no answer at all.
+
+## `output-full.py`: output that does not fit is answered 500
+
+The test asks `outfull.lua` for more and more lines until the answer no longer
+comes back whole. It then checks one line too many (the last block fails when
+the data set is closed), much more than that (a write fails while the script
+runs), the same after `http.print()`, the same on `io.stderr`, and a STDOUT data
+set that cannot be read back. An answer is either complete or
+`500 script output incomplete`, and the request after a failing one is answered
+normally. It changes no file.
+
+The module under test is not the one that ships: `prepare` copies the sources
+and gives the two temporary data sets one track each, on a 3380, instead of
+15 cylinders.
+
+### Set it up
+
+1. Make the copy, then build and deploy it as usual:
+
+   ```bash
+   python3 test/live/output-full.py prepare /some/new/dir
+   cd /some/new/dir && mbt deps && mbt build && mbt deploy --target NAME
+   ```
+
+   `--unit` names another device type. Two other values of `--space` are for
+   single requests by hand, such as `/outfull.lua?out=12000`:
+
+   - `--space 1,1`: the data sets grow to 16 extents, so much more output fits.
+     The console shows `errno=5` when the sixteenth is full.
+   - `--space 1,20000`: no volume has room for the secondary extent, as when
+     the work volumes are full. The console shows `errno=28`.
+
+2. Put `outfull.lua` into the document root of HTTPD in CP037, as for the
+   scripts of `script-error.py`, and give it a public route:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+### Run it
+
+```bash
+python3 test/live/output-full.py run http://HOST:PORT
+```
+
+The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1. Then
+look at the console:
+
+- each `500` has its `HTTPD505E` message: `close failed` for one line too many,
+  `write failed` for four times as many, `open failed` for the last case, each
+  with `errno=28` except the last one;
+- for `io.stderr`, the largest number of lines that fits gives no message, one
+  more gives `STDERR incomplete, close failed`, and four times as many gives
+  `STDERR incomplete, write failed`. The answer is the same all three times.
+
+HTTPD writes every line that arrives in STDERR to the console, about a thousand
+in all.
+
+With a module built from sources that lack the fix, the answers are `200` with a
+part of the output, or with the text about a script without output, and there is
+no `HTTPD505E`.

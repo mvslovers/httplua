@@ -162,6 +162,40 @@ HTTPD418E Stack Dump (1)
   1 (-1) string /www/app.lua:3: boom
 ```
 
+## When a script's output is incomplete
+
+What a script writes with `print()` and `io.write()` is held back in a data set
+until the script ends. When not all of it gets there, for example because there
+is no space left for it, or when the data set cannot be read back, none of it is
+sent. The client is answered
+
+```
+500 script output incomplete
+```
+
+with `Content-Type: text/plain`. `print()` gives the script no sign of this, so
+it runs to its end. The console names the data set and the script:
+
+```
+HTTPD505E HTTPLUA: STDOUT incomplete, write failed, errno=28, DSN=SYS26361.T061615.RA000.HTTPD.AAAJG5KL
+HTTPD505E HTTPLUA: script "/www/app.lua"
+```
+
+- `write failed`: the data could not be written while the script ran.
+  `close failed`: the last block could not be written when the script had ended.
+  `open failed`: the data set could not be opened for reading.
+- `errno=28`: no space. `errno=5`: an I/O error; a data set that is full in its
+  16th extent is reported this way too. After `open failed` the value can be 0:
+  the system gave none.
+
+A script that has used `http.print()` keeps the status that was sent. Nothing
+that it wrote with `print()` or `io.write()` follows, and the client gets no sign
+of the error.
+
+The same message with `STDERR` means that not everything the script wrote to
+`io.stderr` was kept. It does not change the answer, and the lines that are
+there follow as `HTTPD501I`.
+
 ## When a script is not started
 
 Each request writes the standard output and the standard error of its script to
