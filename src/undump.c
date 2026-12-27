@@ -21,13 +21,13 @@ struct LClosure;
 void luaD_throw(lua_State *L, int status) asm("LUAD0017")
     __attribute__((noreturn));
 
-struct LClosure *luaU_undump(lua_State *L, struct Zio *Z, const char *name)
+struct LClosure *luaU_undump(lua_State *L, const struct Zio *Z, const char *name)
     asm("LUAU0001");
 
 /* LUA_ERRSYNTAX through luaD_throw(), as for any chunk that does not load:
    load() returns nil and the message and calls no message handler, which
    lua_error() would do. */
-struct LClosure *luaU_undump(lua_State *L, struct Zio *Z, const char *name) {
+struct LClosure *luaU_undump(lua_State *L, const struct Zio *Z, const char *name) {
   (void)Z; /* nothing of the chunk is read */
 
   /* the chunk name as lua370 shows it in its own messages */

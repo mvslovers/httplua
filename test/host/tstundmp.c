@@ -15,7 +15,8 @@
 
 #include "../../src/undump.c"
 
-static char message[256];
+static const char *format; /* given to lua_pushfstring() ... */
+static char argument[64];  /* ... and its first argument */
 static int pushed;    /* messages on the stack */
 static int thrown;    /* status given to luaD_throw() */
 static int order;     /* messages there when it was thrown */
@@ -26,10 +27,11 @@ const char *lua_pushfstring(lua_State *L, const char *fmt, ...) {
   va_list ap;
   (void)L;
   va_start(ap, fmt);
-  vsprintf(message, fmt, ap);
+  snprintf(argument, sizeof(argument), "%s", va_arg(ap, const char *));
   va_end(ap);
+  format = fmt;
   pushed++;
-  return message;
+  return argument;
 }
 
 void luaD_throw(lua_State *L, int status) {
@@ -40,8 +42,12 @@ void luaD_throw(lua_State *L, int status) {
 }
 
 static void undump(const char *name) {
-  message[0] = 0;
-  pushed = thrown = order = returned = 0;
+  format = "";
+  argument[0] = 0;
+  pushed = 0;
+  thrown = 0;
+  order = 0;
+  returned = 0;
   if (!setjmp(caught)) {
     luaU_undump(NULL, NULL, name); /* no stream: nothing is read */
     returned = 1;
@@ -49,15 +55,14 @@ static void undump(const char *name) {
 }
 
 static void refused(const char *name, const char *shown) {
-  char want[256];
-
-  sprintf(want, "%s: precompiled chunk refused, only Lua source is loaded",
-          shown);
   undump(name);
   CHECK(!returned, "no function comes back");
   CHECK_EQ(thrown, LUA_ERRSYNTAX, "the status of a chunk that does not load");
   CHECK_EQ(order, 1, "the message is pushed before the throw");
-  CHECK(strcmp(message, want) == 0, "the message names the chunk");
+  CHECK(strcmp(format,
+               "%s: precompiled chunk refused, only Lua source is loaded") == 0,
+        "the message");
+  CHECK(strcmp(argument, shown) == 0, "the message names the chunk");
 }
 
 int main(void) {
