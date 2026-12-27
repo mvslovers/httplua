@@ -76,8 +76,8 @@ DOCROOT + request-path` and httplua opens that UFS file directly — e.g.
 Optional env (via `DD:SYSENV`/`DD:ENVIRON`, read by `loadenv`): `CGILUA_PATH`,
 `CGILUA_CPATH` (Lua `package.path`/`cpath`, a `;`-separated list of
 `?`-templates used by `require`), `CGILUA_SYSFUNCS` (`YES` enables `os.cmd`,
-`os.herc`, `os.storage` and `os.execute`; stored at the first request of the
-server, see `src/sysfunc.c`). The old `CGILUA_DATASET` is no
+`os.herc`, `os.storage`, `os.execute` and `os.wtor`; stored at the first
+request of the server, see `src/sysfunc.c`). The old `CGILUA_DATASET` is no
 longer read by the code.
 
 ## Encoding (EBCDIC — CRITICAL)

@@ -1,6 +1,6 @@
 /*
- * tstsysfn.c - #76: os.cmd, os.herc, os.storage and os.execute are disabled
- * unless the server configuration enables them.
+ * tstsysfn.c - #76: os.cmd, os.herc, os.storage, os.execute and os.wtor are
+ * disabled unless the server configuration enables them.
  *
  * Drives the REAL functions httplua.c calls: src/sysfunc.c is #included
  * below. The TU brings the lock and the console itself (the host has no
@@ -182,14 +182,15 @@ int main(void) {
 
   /* what a disabled server does to the os table */
   {
-    static const char *const want[] = {"cmd", "herc", "storage", "execute"};
+    static const char *const want[] = {"cmd", "herc", "storage",
+                                       "execute", "wtor"};
     lua_CFunction fn;
 
     sfblock(NULL);
     CHECK(strcmp(table, "os") == 0, "the os library");
-    CHECK_EQ(fields, 4, "four functions replaced");
+    CHECK_EQ(fields, 5, "five functions replaced");
     CHECK_EQ(depth, 0, "the stack is as before");
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 5; i++) {
       CHECK(strcmp(field[i], want[i]) == 0, want[i]);
       CHECK(value[i] != NULL, "replaced by a function without upvalues");
     }

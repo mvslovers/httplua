@@ -1,5 +1,5 @@
-/* os.cmd, os.herc, os.storage and os.execute act on the system as a whole.
-   A script gets them only where the server configuration says so. */
+/* os.cmd, os.herc, os.storage, os.execute and os.wtor act on the system as a
+   whole.  A script gets them only where the server configuration says so. */
 #ifndef SYSFUNC_H
 #define SYSFUNC_H
 
@@ -25,7 +25,7 @@ typedef struct {
    there, whatever its own setting is.  0 without a ctx. */
 int sfallow(SFCTX *ctx, const char *setting);
 
-/* Replaces the four functions in the "os" table of L by one that returns nil
+/* Replaces the five functions in the "os" table of L by one that returns nil
    and a message.  Call it after the libraries are opened and before any
    script runs. */
 void sfblock(lua_State *L);

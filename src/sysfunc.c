@@ -30,7 +30,8 @@ int sfallow(SFCTX *ctx, const char *setting) {
   unlock(&ctx->state, LOCK_EXC);
 
   if (stored && state == SF_ENABLED)
-    wtof("HTTPD506I HTTPLUA: os.cmd, os.herc, os.storage, os.execute enabled");
+    wtof("HTTPD506I HTTPLUA: os.cmd, os.herc, os.storage, os.execute, os.wtor "
+         "enabled");
 
   return state == SF_ENABLED;
 }
@@ -44,7 +45,8 @@ static int sfrefuse(lua_State *L) {
 /* The originals are not kept anywhere in L, so a script has no way back to
    them, also not through the debug library. */
 void sfblock(lua_State *L) {
-  static const char *const names[] = {"cmd", "herc", "storage", "execute"};
+  static const char *const names[] = {"cmd", "herc", "storage", "execute",
+                                      "wtor"};
   lua_getglobal(L, "os");
   for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
     lua_pushcfunction(L, sfrefuse);

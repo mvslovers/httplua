@@ -159,9 +159,11 @@ all.
 
 ## `sysfunc.py`: the system functions are disabled unless enabled
 
-The test asks `sysfunc.lua`, which calls `os.cmd`, `os.herc`, `os.storage` and
-`os.execute` with a harmless argument and without one, also through `require`,
-the registry and a coroutine. Without `--enabled` every call has to give `nil`
+The test asks `sysfunc.lua`, which calls `os.cmd`, `os.herc`, `os.storage`,
+`os.execute` and `os.wtor` with a harmless argument and without one, also
+through `require`, the registry and a coroutine. `os.wtor` with a text waits
+for the operator, so the script makes that call only after `os.wtor()` without
+an argument was refused. Without `--enabled` every call has to give `nil`
 and a message, also when the request names `CGILUA_SYSFUNCS` in a header or in
 its query. It changes no file.
 

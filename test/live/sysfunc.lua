@@ -1,14 +1,15 @@
 -- test/live/sysfunc.py asks for this script.  It calls os.cmd, os.herc,
--- os.storage and os.execute and prints what each call gave back.  Only
--- harmless calls: they really run where the functions are enabled.
+-- os.storage, os.execute and os.wtor and prints what each call gave back.
+-- Only harmless calls: they really run where the functions are enabled.
 
-local names = { "cmd", "herc", "storage", "execute" }
+local names = { "cmd", "herc", "storage", "execute", "wtor" }
 
 local args = {
   cmd = { "D T" },
   herc = { "" },              -- no command: none is issued
   storage = { "10", 4 },        -- the CVT pointer in low storage
   execute = { "IEFBR14" },
+  wtor = { "SYSFUNC TEST" },    -- only where it is refused, see show()
 }
 
 local function shape(...)
@@ -21,8 +22,14 @@ end
 
 local function show(how, lib)
   for _, name in ipairs(names) do
-    print(how, name, "args", shape(lib[name](table.unpack(args[name]))))
-    -- with no argument cmd, herc and storage do nothing when enabled
+    -- os.wtor with a text waits for the operator: make that call only after
+    -- the one without an argument was refused
+    if name == "wtor" and shape(lib[name]()) == "nil" then
+      print(how, name, "args", "skipped")
+    else
+      print(how, name, "args", shape(lib[name](table.unpack(args[name]))))
+    end
+    -- with no argument cmd, herc, storage and wtor do nothing when enabled
     print(how, name, "none", shape(lib[name]()))
   end
 end

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Live check for issue #76: os.cmd, os.herc, os.storage and os.execute are
-disabled unless the server configuration enables them.
+"""Live check for issue #76: os.cmd, os.herc, os.storage, os.execute and os.wtor
+are disabled unless the server configuration enables them.
 
     sysfunc.py URL [--enabled] [--parallel N]
 
@@ -23,7 +23,7 @@ import sys
 import urllib.parse
 
 TIMEOUT = 300
-NAMES = ('cmd', 'herc', 'storage', 'execute')
+NAMES = ('cmd', 'herc', 'storage', 'execute', 'wtor')
 HOWS = ('os', 'require', 'registry', 'coroutine')
 DISABLED = 'nil,disabled by the server configuration'
 # what the functions give when they are enabled: (with argument, without)
@@ -32,6 +32,8 @@ ENABLED = {
     'herc': ('nil', 'nil'),
     'storage': ('string', 'string'),
     'execute': ('boolean', 'boolean'),
+    # with a text it would wait for the operator, so that call is not made
+    'wtor': ('skipped', 'nil'),
 }
 
 failures = []
