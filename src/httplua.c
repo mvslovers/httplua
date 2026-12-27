@@ -5,6 +5,7 @@
 #include <mvs/wto.h>
 #include <mvs/thread.h>
 #include <mvs/link.h>
+#include <mvs/storage.h>
 #include <mvs/xmem.h>
 #include <ext/strutil.h>
 #include "libufs.h"
@@ -76,6 +77,8 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   int parmLen;
   int progLen = 0;
   char parmbuf[310];
+  unsigned char cgisp = 0;  /* heap subpool for main(), 0 = none */
+  unsigned char prevsp = 0; /* ... the one it replaces */
 
   (void)tsojbid; /* part of the CGI calling convention, unused here */
 
@@ -251,7 +254,20 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   argv[x] = NULL;
   argc = x;
 
+  /* What main() allocates belongs to this request: when we abend, HTTPD frees
+     the whole subpool.  Set around main() only -- the three streams above stay
+     in subpool 0, because their DCBs do and are still open at that point.  An
+     HTTPD without this service has 0 in the slot, and nothing is changed. */
+  if (httpc && httpx && httpx->http_cgi_subpool)
+    cgisp = http_cgi_subpool(httpc);
+  if (cgisp)
+    prevsp = __setsp(cgisp);
+
   rc = main(argc, argv);
+
+  /* an abend does not come back here, and needs nothing restored */
+  if (cgisp)
+    __setsp(prevsp);
 
 quit:
   if (stdin) {
