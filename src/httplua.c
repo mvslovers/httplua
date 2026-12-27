@@ -16,6 +16,7 @@
 #include <mvs/dynalloc.h>
 #include <buildstamp.h>
 #include <errno.h>
+#include <setjmp.h>
 
 /* lua370 headers — linked directly, no HTTPLUAX vector */
 #include "lua.h"
@@ -53,6 +54,14 @@ typedef struct {
   int returned; /* ... and when it came back */
 } CGIRUN;
 
+/* os.exit() in a script ends the script, not the request: see script_exit() */
+typedef struct {
+  jmp_buf env;        /* back into run_script() */
+  int armed;          /* run_script() is on the stack */
+  int called;         /* the script ended by os.exit() */
+  lua_Integer status; /* 0: successfully */
+} SCRIPTEXIT;
+
 static void run_main(CGIRUN *run);
 static void close_files(void);
 static void abend_again(unsigned code);
@@ -71,7 +80,10 @@ static int close_output(FILE **fp, const char *stream, const char *script);
 static void no_state(HTTPC *httpc, const char *script, const char *why);
 static int open_state(lua_State *L);
 static int load_script(lua_State *L);
+static int run_script(lua_State *L);
+static int script_exit(lua_State *L);
 static int script_failed(lua_State *L, HTTPC *httpc, const char *script);
+static int answer_failed(HTTPC *httpc);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
 static int setLuaCPath(lua_State *L, const char *path);
@@ -566,15 +578,22 @@ static void no_state(HTTPC *httpc, const char *script, const char *why) {
   not_started(httpc);
 }
 
-/* Opens the libraries, installs http and sets the search paths.  All of it
-   allocates, so it runs under lua_pcall(): a Lua error outside a protected
-   call ends in abort(). */
+/* Opens the libraries, installs http and os.exit and sets the search paths.
+   All of it allocates, so it runs under lua_pcall(): a Lua error outside a
+   protected call ends in abort(). */
 static int open_state(lua_State *L) {
   const char *cgilua_path = getenv("CGILUA_PATH");
   const char *cgilua_cpath = getenv("CGILUA_CPATH");
 
   luaL_openlibs(L);
   luaL_requiref(L, "http", open_http, 1);
+
+  /* os.exit() of the Lua library calls exit(), which ends HTTPLUA where it
+     stands: no answer, and the allocations of __start stay */
+  lua_getglobal(L, "os");
+  lua_pushvalue(L, 1); /* the SCRIPTEXIT of main_lua() */
+  lua_pushcclosure(L, script_exit, 1);
+  lua_setfield(L, -2, "exit");
 
   if (cgilua_path && cgilua_path[0])
     setLuaPath(L, cgilua_path);
@@ -594,16 +613,49 @@ static int load_script(lua_State *L) {
   return 1;
 }
 
-/* The script did not compile or ended with an error.  Unless a status is
-   already sent, answer 500 with a text that says nothing about it: the reason
-   and the UFS path go to the console only.  Returns 1 when it answered. */
-static int script_failed(lua_State *L, HTTPC *httpc, const char *script) {
+/* Runs the compiled script.  os.exit() comes back to the setjmp() from any
+   depth, also through pcall() and coroutines. */
+static int run_script(lua_State *L) {
+  SCRIPTEXIT *ex = lua_touserdata(L, 2);
+
+  lua_settop(L, 1);
+  if (!setjmp(ex->env)) {
+    ex->armed = 1;
+    lua_call(L, 0, 0);
+  }
+  /* After os.exit() L is still inside the call that was left: no Lua calls
+     here.  Returning 0 lets lua_pcall() of main_lua() restore L. */
+  return 0;
+}
+
+/* os.exit([code [, close]]): close is ignored, the state is always closed */
+static int script_exit(lua_State *L) {
+  SCRIPTEXIT *ex = lua_touserdata(L, lua_upvalueindex(1));
+  lua_Integer status;
+
+  if (lua_isboolean(L, 1))
+    status = lua_toboolean(L, 1) ? 0 : 1;
+  else
+    status = luaL_optinteger(L, 1, 0);
+
+  /* a __gc or __close that runs after the script has ended has nothing to
+     go back to: the error ends that function only */
+  if (!ex->armed)
+    return luaL_error(L, "os.exit: the script has already ended");
+
+  ex->armed = 0;
+  ex->called = 1;
+  ex->status = status;
+  longjmp(ex->env, 1);
+  return 0; /* not reached */
+}
+
+/* The answer to a script that failed, unless a status is already sent.
+   Returns 1 when it answered. */
+static int answer_failed(HTTPC *httpc) {
   HTTPD *httpd = httpc->httpd;
-  const char *s;
   int answered = 0;
 
-  /* Answer first: what follows allocates, so the garbage collector may run a
-     __gc of the script that sends output. */
   if (!httpc->resp) {
     http_resp(httpc, 500);
     http_printf(httpc, "Content-Type: text/plain\r\n");
@@ -620,6 +672,18 @@ static int script_failed(lua_State *L, HTTPC *httpc, const char *script) {
       stdout = NULL;
     }
   }
+
+  return answered;
+}
+
+/* The script did not compile or ended with an error.  Answer 500 with a text
+   that says nothing about it: the reason and the UFS path go to the console
+   only.  Returns 1 when it answered. */
+static int script_failed(lua_State *L, HTTPC *httpc, const char *script) {
+  const char *s;
+  /* Answer first: what follows allocates, so the garbage collector may run a
+     __gc of the script that sends output. */
+  int answered = answer_failed(httpc);
 
   s = lua_tostring(L, 1);
   if (s && strstr(s, "cannot open") && strstr(s, "No Error")) {
@@ -640,6 +704,11 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   unsigned lines = 0;
   unsigned errors = 0;
   char dataset[256];
+  SCRIPTEXIT ex;
+
+  ex.armed = 0;
+  ex.called = 0;
+  ex.status = 0;
 
   // wtof("%s: enter script=\"%s\"", __func__, script);
 
@@ -653,7 +722,8 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
 
   /* a C function without upvalues is pushed without an allocation */
   lua_pushcfunction(L, open_state);
-  rc = lua_pcall(L, 0, 0, 0);
+  lua_pushlightuserdata(L, &ex);
+  rc = lua_pcall(L, 1, 0, 0);
   if (rc != LUA_OK) {
     /* only a string: converting another value would allocate */
     no_state(httpc, script,
@@ -694,10 +764,26 @@ doit:
   lua_pushcfunction(L, load_script);
   lua_pushlightuserdata(L, dataset);
   rc = lua_pcall(L, 1, 1, 0);
-  if (!rc)
-    rc = lua_pcall(L, 0, LUA_MULTRET, 0);
-  if (rc)
+  if (!rc) {
+    lua_pushcfunction(L, run_script);
+    lua_insert(L, -2); /* below the compiled script */
+    lua_pushlightuserdata(L, &ex);
+    rc = lua_pcall(L, 2, 0, 0);
+    ex.armed = 0;
+  }
+  if (rc) {
     answered = script_failed(L, httpc, dataset);
+  } else if (ex.called) {
+    /* Close the to-be-closed variables os.exit() jumped over while print()
+       still has its STDOUT; an error in one changes nothing here. */
+    lua_closethread(L, NULL);
+    if (ex.status) {
+      answered = answer_failed(httpc);
+      wtof("HTTPD417E Error in CGI Lua script \"%s\"\n"
+           "HTTPD418E os.exit() with status %ld", dataset, (long)ex.status);
+      rc = LUA_ERRRUN;
+    }
+  }
 
   // dumpstack(L, __func__ );
 

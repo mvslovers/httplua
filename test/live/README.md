@@ -128,6 +128,35 @@ python3 test/live/script-error.py http://HOST:PORT
 
 The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
 
+## `os-exit.py`: `os.exit()` ends the script, not the request
+
+The test asks `osexit.lua` for one way of calling `os.exit()` after the other,
+the `case` parameter names it: from the script itself, from `pcall()` and
+coroutines, from `__close` and `__gc` functions, with a success and with a
+failure status. It checks status and body of every case, and that the request
+after it is answered normally. It changes no file.
+
+### Set it up
+
+Put `osexit.lua` into the document root of HTTPD in CP037, as for the scripts
+of `script-error.py`, and give it a public route:
+
+```
+MOD=HTTPLUA *.lua AUTH=NONE
+```
+
+### Run it
+
+```bash
+python3 test/live/os-exit.py http://HOST:PORT
+```
+
+The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
+`--repeat 20` sends the whole list twenty times.
+
+With a module built from sources that lack the fix, most cases get no answer at
+all.
+
 ## `alloc-fail.py`: a request without memory for Lua is answered 500
 
 The test refuses Lua's requests for memory from the N-th one on, for
