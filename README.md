@@ -162,6 +162,40 @@ HTTPD418E Stack Dump (1)
   1 (-1) string /www/app.lua:3: boom
 ```
 
+## When a script is not started
+
+Each request writes the standard output and the standard error of its script to
+two temporary data sets. Each of them has 15 cylinders of primary and 15
+cylinders of secondary space on a PUBLIC or STORAGE volume, and requests that
+run at the same time each have their own pair. So the work volumes need room for
+30 cylinders for every script request that runs at the same time.
+
+When a request cannot allocate or open these data sets, or its standard input,
+the script does not run. The client is answered
+
+```
+500 script not started
+```
+
+with `Content-Type: text/plain`. The console says why, for example:
+
+```
+HTTPD502E HTTPLUA: STDOUT not allocated, SVC 99 error=0218 info=0000
+```
+
+- The message names the file that was not allocated: `STDIN`, `STDOUT` or
+  `STDERR`.
+- `error` and `info` are the error and information codes that dynamic allocation
+  (SVC 99) returned, in hex. A lack of space on the work volumes shows as
+  `error=0218`. `error=0000 info=0000` means that the request never reached
+  SVC 99.
+- A file that is allocated but cannot be opened gives
+  `Unable to open STDOUT DD:…` (or `STDERR`, `STDIN`), with its DD name.
+
+A request for which there is no space fails at once: HTTPLUA does not ask the
+operator for a volume. When there is room again, requests are served as before;
+HTTPD does not have to be restarted.
+
 ## Routes and logins
 
 httplua runs one file: the script that HTTPD names for the request. HTTPD names
