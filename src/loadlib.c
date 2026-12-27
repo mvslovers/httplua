@@ -778,136 +778,13 @@ static void createclibstable (lua_State *L) {
   lua_setmetatable(L, -2);
 }
 
-#include <mvs/racf.h>
-#include <ibm/mvs/ihaacee.h>
-typedef struct upt {
-	char 	dontcare[16];
-	char    uptprefx[7];
-	char    uptprefl;
-} UPT;
-typedef struct pscb {
-	char 	dontcare[52];
-	UPT     *pscbupt;
-	short   pscbuptl;
-} PSCB;
-
-static char *makepath(lua_State *L)
-{
-	CLIBPPA *ppa = __ppaget();
-	ACEE *acee = racf_get_acee();
-	/* a userdata: nothing to free when a later step raises an error */
-	char *path = lua_newuserdatauv(L, strlen(LUA_PATH_DEFAULT)+128, 0);
-	char prefix[12] = {0};
-	char userid[12] = {0};
-	int	 pos   = 0;
-	int	 i;
-
-	if (ppa && ppa->ppapscb) {
-		/* we have a TSO PSCB control block */
-		PSCB *pscb 		= ppa->ppapscb;
-
-		if (pscb->pscbupt && pscb->pscbuptl) {
-			UPT  *upt		= pscb->pscbupt;
-			char *prefx    = upt->uptprefx;
-			char prefxlen  = upt->uptprefl;
-			
-			if (prefx[0] > ' ' && prefxlen) {
-				for(i=0; i < prefxlen; i++) {
-					prefix[i] = prefx[i];
-				}
-				sprintf(&path[pos], "%s.LUA370.LUA(?);%s.LUA(?);", prefix, prefix);
-				pos = strlen(path);
-			}
-		}
-	}
-
-	if (acee) {
-		for(i=0; i<8; i++) {
-			if (acee->aceeuser[i+1]==' ') {
-				userid[i] = 0;
-				break;
-			}
-			userid[i] = acee->aceeuser[i+1];
-		}
-	}
-	
-	if (userid[0] && strcmp(prefix, userid)!=0) {
-		sprintf(&path[pos], "%s.LUA370.LUA(?);%s.LUA(?);", userid, userid);
-		pos = strlen(path);
-	}
-
-	strcpy(&path[pos], LUA_PATH_DEFAULT);
-	// wtodumpf(path, strlen(path), "%s: path", __func__);
-	return path;
-}
-
-static char *makecpath(lua_State *L)
-{
-	CLIBPPA *ppa = __ppaget();
-	ACEE *acee = racf_get_acee();
-	/* a userdata: nothing to free when a later step raises an error */
-	char *cpath = lua_newuserdatauv(L, strlen(LUA_PATH_DEFAULT)+128, 0);
-	char prefix[12] = {0};
-	char userid[12] = {0};
-	int	 pos   = 0;
-	int	 i;
-	
-	if (ppa && ppa->ppapscb) {
-		/* we have a TSO PSCB control block */
-		PSCB *pscb 		= ppa->ppapscb;
-
-		if (pscb->pscbupt && pscb->pscbuptl) {
-			UPT  *upt		= pscb->pscbupt;
-			char *prefx     = upt->uptprefx;
-			char prefxlen   = upt->uptprefl;
-			
-			if (prefx[0] > ' ' && prefxlen) {
-				for(i=0; i < prefxlen; i++) {
-					prefix[i] = prefx[i];
-				}
-				sprintf(&cpath[pos], "%s.LUA370.LINKLIB(?);%s.LINKLIB(?);", prefix, prefix);
-				pos = strlen(cpath);
-			}
-		}
-	}
-	
-	if (acee) {
-		for(i=0; i<acee->aceeuser[0]; i++) {
-			if (acee->aceeuser[i+1]==' ') {
-				userid[i] = 0;
-				break;
-			}
-			userid[i] = acee->aceeuser[i+1];
-		}
-	}
-	
-	if (userid[0] && strcmp(prefix, userid)!=0) {
-		sprintf(&cpath[pos], "%s.LUA370.LINKLIB(?);%s.LINKLIB(?);", userid, userid);
-		pos = strlen(cpath);
-	}
-
-	strcpy(&cpath[pos], LUA_CPATH_DEFAULT);
-	// wtodumpf(cpath, strlen(cpath), "%s: cpath", __func__);
-
-	return cpath;
-}
-
 LUAMOD_API int luaopen_package (lua_State *L) {
-  /* first, so that they stay below the 'package' table setpath() works on */
-  char *path = makepath(L);
-  char *cpath = makecpath(L);
-
   createclibstable(L);
   luaL_newlib(L, pk_funcs);  /* create 'package' table */
   createsearcherstable(L);
   /* set paths */
-#if 1
-	setpath(L, "path", LUA_PATH_VAR, path);
-	setpath(L, "cpath", LUA_CPATH_VAR, cpath);
-#else
   setpath(L, "path", LUA_PATH_VAR, LUA_PATH_DEFAULT);
   setpath(L, "cpath", LUA_CPATH_VAR, LUA_CPATH_DEFAULT);
-#endif
   /* store config information */
   lua_pushliteral(L, LUA_DIRSEP "\n" LUA_PATH_SEP "\n" LUA_PATH_MARK "\n"
                      LUA_EXEC_DIR "\n" LUA_IGMARK "\n");

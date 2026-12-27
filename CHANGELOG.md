@@ -5,8 +5,9 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 ## 1.0.0 (not released yet)
 
 HTTPLUA is built with LIBC/370 (libc370) 2.30.2, up to now 2.6.1. The entries
-below come with it, except those on `os.exit()`, on the system functions and on
-precompiled chunks, which are changes in HTTPLUA itself.
+below come with it, except those on `os.exit()`, on the system functions, on
+precompiled chunks and on the search path of `require()`, which are changes in
+HTTPLUA itself.
 
 ### Fixed
 
@@ -38,6 +39,16 @@ precompiled chunks, which are changes in HTTPLUA itself.
 
 ### Changed
 
+- Without `CGILUA_PATH` or `LUA_PATH`, `require()` searches the same data sets
+  in every installation: `LUA370.LUA`, `LUA370.LOCAL.LUA` and
+  `LUA370.SHARE.LUA`. Up to now it searched `<userid>.LUA370.LUA` and
+  `<userid>.LUA` before them, and the same two names under a TSO prefix.
+  An installation that keeps modules in one of these data sets has to name it in
+  `CGILUA_PATH` (in `SYSENV`), for example
+  `CGILUA_PATH=HTTPD.LUA(?);LUA370.LUA(?)`. `CGILUA_PATH` replaces the whole
+  list, so name the `LUA370.*` data sets in it too if they are still needed.
+  `package.cpath` is shortened in the same way
+  ([#89](https://github.com/mvslovers/httplua/issues/89)).
 - HTTPLUA loads Lua source only. A precompiled (binary) chunk, such as `LUAC`
   output or the result of `string.dump()`, is refused with a Lua error,
   whichever way it is loaded: a requested script of this kind is answered with
