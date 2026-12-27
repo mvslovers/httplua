@@ -87,10 +87,9 @@ HTTPD with wide rights:
 
 So limit who may write to the directories and data sets that hold scripts and
 Lua modules. Unless `CGILUA_PATH` or `LUA_PATH` sets another list, `require()`
-looks for a module as a member of these data sets, in this order:
-`userid.LUA370.LUA`, `userid.LUA`, `LUA370.LUA`, `LUA370.LOCAL.LUA` and
-`LUA370.SHARE.LUA`. `userid` is normally the user ID of the server. Limit also
-who may create these data sets.
+looks for a module as a member of `LUA370.LUA`, `LUA370.LOCAL.LUA` and
+`LUA370.SHARE.LUA` (see [Modules loaded with `require`](#modules-loaded-with-require)).
+Limit also who may create these data sets.
 
 ## System functions are disabled by default
 
@@ -456,10 +455,33 @@ another reason: HTTPD runs without UFS, or UFSD refused the identity of the user
 
 ### Modules loaded with `require`
 
-`CGILUA_PATH` sets Lua's `package.path`, a `;`-separated list of templates such
-as `/www/lib/?.lua`. httplua reads it from the `SYSENV` or `ENVIRON` DD of
-HTTPD. It applies to `require` only and has no part in choosing the script of a
-request.
+Without `CGILUA_PATH` or `LUA_PATH`, `require()` looks for a module as a member
+of three data sets, in this order:
+
+1. `LUA370.LUA`
+2. `LUA370.LOCAL.LUA`
+3. `LUA370.SHARE.LUA`
+
+To load modules from other places, set `CGILUA_PATH` in the data set of the
+`SYSENV` DD of the HTTPD procedure, or of the `ENVIRON` DD if there is no
+`SYSENV`, and restart HTTPD. A procedure that has neither DD needs one, see
+[System functions are disabled by default](#system-functions-are-disabled-by-default).
+The value is a list of templates, separated by `;`, in which `?` stands for the
+module name. A template names a data set, such as `HTTPD.LUA(?)`, or a UFS file,
+such as `/www/lib/?.lua`:
+
+```
+CGILUA_PATH=HTTPD.LUA(?);LUA370.LUA(?)
+```
+
+- `CGILUA_PATH` replaces the whole list. Name in it each of the `LUA370.*` data
+  sets that you still need.
+- Keep the value on one line; a line cannot be continued.
+- `LUA_PATH` works too, and there `;;` stands for the default list:
+  `LUA_PATH=HTTPD.LUA(?);;`. In `CGILUA_PATH`, `;;` has no such meaning. When
+  both are set, `CGILUA_PATH` applies.
+- Both apply to `require` only and have no part in choosing the script of a
+  request.
 
 ## Files in a script
 
