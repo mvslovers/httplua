@@ -350,3 +350,47 @@ and `1428571428.0`. Set up `numbers.lua` as `tmpfiles.lua` above, then:
 ```bash
 python3 test/live/numbers.py http://HOST:PORT
 ```
+
+## `source-only.py`: HTTPLUA loads Lua source only
+
+The test asks `srconly.lua` to load a precompiled chunk in one way after the
+other, the `case` parameter names it: `load()` with and without a mode and with
+a function, inside `xpcall()`, `loadfile()`, `dofile()` and `require()`. Each
+has to be refused, the script has to go on, and the request after it has to be
+answered. The requested script `srcbin.lua` is such a chunk itself and is
+answered `500 script failed`. The same ways are then tried with source, which
+has to load. It changes no file.
+
+### Set it up
+
+1. Put `srconly.lua` and `srctext.lua` into the document root of HTTPD in CP037,
+   as for the scripts of `script-error.py`, and give them a public route, with
+   the document root `/www`:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+2. Make `srcbin.lua`, the precompiled form of `srctext.lua`. A chunk depends on
+   the system it was compiled on, so the server under test makes it:
+
+   ```bash
+   python3 test/live/source-only.py http://HOST:PORT --make .
+   ```
+
+3. Put `srcbin.lua` next to the other two, byte for byte:
+
+   ```bash
+   ufsd-utils cp -b srcbin.lua www.img:/srcbin.lua
+   ```
+
+### Run it
+
+```bash
+python3 test/live/source-only.py http://HOST:PORT
+```
+
+The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
+
+With a module built from sources that lack the change, the chunk loads and runs
+in every case but `bin loadt`, where the mode refuses it.

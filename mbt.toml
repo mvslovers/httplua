@@ -56,6 +56,11 @@ rent = false          # mbtcheck.h keeps file-static counters
 [test.TSTSYSFN]
 rent = false          # mbtcheck.h keeps file-static counters
 
+# TSTUNDMP: #85 -- a precompiled chunk is refused.  The TU #includes
+# src/undump.c -- do not list undump.c here.
+[test.TSTUNDMP]
+rent = false          # mbtcheck.h keeps file-static counters
+
 # TSTUFSPM: #43 -- makes the two files test/live/ufs-user.py works on, with
 # their modes. MVS only: it needs a running UFSD and ends with 0, doing
 # nothing, where the directory /luatest is missing.
