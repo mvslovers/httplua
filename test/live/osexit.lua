@@ -97,6 +97,55 @@ function cases.gcclose()
   os.exit()
 end
 
+-- a failing script: its to-be-closed variables are closed while the error
+-- unwinds, and os.exit() there ends the script as it does anywhere else
+local function closer(f)
+  return setmetatable({}, {__close = f})
+end
+local function failing(f)
+  local _ <close> = closer(f)
+  error("boom")
+end
+
+function cases.unwind()
+  print("kept")
+  failing(function() os.exit() end)
+end
+function cases.unwinddeep()
+  local function down(n)
+    if n == 0 then os.exit() end
+    string.gsub("x", "x", function() down(n - 1) end)
+  end
+  print("kept")
+  failing(function() down(10) end)
+end
+function cases.unwindgc()
+  print("kept")
+  failing(function()
+    setmetatable({}, {__gc = function() os.exit() end})
+    collectgarbage()
+  end)
+end
+-- the variable outside the one that exits is still closed
+function cases.unwindtwo()
+  local _ <close> = closer(function() print("closed") end)
+  print("kept")
+  failing(function() os.exit() end)
+end
+function cases.unwindpcall()
+  print("kept")
+  pcall(failing, function() os.exit() end)
+  print("not sent")
+end
+function cases.unwindfalse()
+  print("not sent")
+  failing(function() os.exit(false) end)
+end
+-- without os.exit() the script fails as before
+function cases.unwindprint()
+  failing(function() print("not sent") end)
+end
+
 -- the script failed
 cases["false"] = function()
   print("not sent")
