@@ -189,7 +189,9 @@ A script that Lua cannot compile is a script that fails: see the next section.
 
 ## When a script fails
 
-A script fails when it does not compile or ends with a Lua error. The client is
+A script fails when it does not compile, ends with a Lua error or ends itself
+with a failure status (see
+[Ending a script with `os.exit()`](#ending-a-script-with-osexit)). The client is
 then answered
 
 ```
@@ -211,6 +213,35 @@ HTTPD417E Error in CGI Lua script "/www/app.lua"
 HTTPD418E Stack Dump (1)
   1 (-1) string /www/app.lua:3: boom
 ```
+
+## Ending a script with `os.exit()`
+
+`os.exit()` ends the script, not HTTPD and not the request. It works from any
+place in the script, also from inside `pcall()` or a coroutine.
+
+| Call | The request |
+|---|---|
+| `os.exit()`, `os.exit(true)`, `os.exit(0)` | is answered as if the script had reached its end at this point: what it has written so far is sent, also a status line of its own |
+| `os.exit(false)`, `os.exit(1)`, any other number | is handled like a script that fails: `500 script failed`, and a status already sent stays |
+
+A script that fails this way leaves on the console:
+
+```
+HTTPD417E Error in CGI Lua script "/www/app.lua"
+HTTPD418E os.exit() with status 1
+```
+
+The Lua state is always closed, whatever the second argument of `os.exit()`
+says. Pending to-be-closed variables (`<close>`) outside a coroutine are closed,
+and what they `print()` is part of the output. Those inside a coroutine are not
+closed: their `__close` never runs, and no message tells so. Do not leave output
+or unfinished work to it. Finalizers (`__gc`) that run when the state is closed
+can no longer add to the answer.
+
+Do not call `os.exit()` inside a function that feeds `load()`, nor from a `__gc`
+function that may run while Lua compiles (`load()`, `loadfile()`, `require()`).
+The request is answered, but each one can leave a few KB of storage behind in
+HTTPD, and `loadfile()` and `require()` do not close the file they were reading.
 
 ## When a script's output is incomplete
 
