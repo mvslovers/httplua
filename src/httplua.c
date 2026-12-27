@@ -639,7 +639,6 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   goto quit;
 
 doit:
-  // wtof("%s: running \"%s\"", __func__, dataset);
   lua_pushcfunction(L, load_script);
   lua_pushlightuserdata(L, dataset);
   rc = lua_pcall(L, 1, 1, 0);
