@@ -15,6 +15,8 @@ builds a single load module, **HTTPLUA**.
 - Scripts served from the **UFS** (ufsd), addressed by path
 - EBCDIC-aware — scripts are in CP037; httpd translates their output for the
   client (see [Putting a script into UFS](#putting-a-script-into-ufs))
+- Lua source only: a precompiled chunk (`LUAC` output, `string.dump()`) is
+  refused
 
 ## Warning: a script uses data sets as the server
 
@@ -43,8 +45,11 @@ a data set name, or a part of one, from it. Keep the names that the script may
 use in a list in the script and let the value select one of them. A name without
 a `/` is a data set name, so a value used as a whole file name can leave UFS.
 Checking for a `/` is not enough: a name that starts with `'` or `DD:` is not a
-UFS path either. Do not pass such a value to `os.execute()`, `load()`,
-`dofile()` or `require()`: they run a program or Lua code.
+UFS path either. **Never give data from a request to `load()`:** it runs the
+text as Lua code, and that code can do all that the script can do. Do not pass
+such a value to `dofile()`, `loadfile()` or `require()` either, nor to one of the
+[system functions](#system-functions-are-disabled-by-default) where they are
+enabled.
 
 **What the server's user ID may do.** What the security system allows this user
 ID, it allows every script.
@@ -65,6 +70,75 @@ again.
 
 The HTTPD User's Guide describes this in
 [Lua Scripts Run With the Identity of the Server](https://mvslovers.readthedocs.io/projects/httpd/en/latest/guide/ug-security.html#ug-security-lua).
+
+## Who may put a script on the server
+
+Let only people you trust put scripts on the server. HTTPLUA does not run a
+script in a sandbox. A script, and each Lua module that it loads, runs inside
+HTTPD with wide rights:
+
+- It uses data sets with the rights of the server (see above).
+- It has the whole `debug` library of Lua.
+- It can write any text to the console with `os.wto()`. It can fill the console
+  and imitate the messages of other programs, and a console automation also acts
+  on an imitated message. It cannot issue a command this way.
+- The system functions below are disabled unless you enable them. Disabling them
+  does not make a sandbox.
+
+So limit who may write to the directories and data sets that hold scripts and
+Lua modules. Unless `CGILUA_PATH` or `LUA_PATH` sets another list, `require()`
+looks for a module as a member of these data sets, in this order:
+`userid.LUA370.LUA`, `userid.LUA`, `LUA370.LUA`, `LUA370.LOCAL.LUA` and
+`LUA370.SHARE.LUA`. `userid` is normally the user ID of the server. Limit also
+who may create these data sets.
+
+## System functions are disabled by default
+
+`os.cmd()` (operator command of MVS), `os.herc()` (command of Hercules),
+`os.storage()` (read storage), `os.execute()` (run a program) and `os.wtor()`
+(ask the operator and wait for the reply) act on the system as a whole. Each of
+them returns `nil` and `disabled by the server configuration`, and the script
+goes on.
+
+To enable all five, add this line to the data set of the `SYSENV` DD of the
+HTTPD procedure, or of the `ENVIRON` DD if there is no `SYSENV`:
+
+```
+CGILUA_SYSFUNCS=YES
+```
+
+- The value is `YES` in capitals; any other value leaves the functions disabled.
+  Blanks before the name and around the `=` do not matter. To disable the
+  functions again, remove the line or put a `*` in column 1, and restart HTTPD.
+- If the procedure has neither DD, add one, without `FREE=CLOSE`:
+  `//SYSENV   DD  DSN=SYS2.PARMLIB(HTTPENV),DISP=SHR`
+- Restart HTTPD. The setting is read at the first request for a script after the
+  start and applies until HTTPD stops.
+- It applies to every script on every route, also on a public one.
+- Let only the administrators of the server write this data set. The user ID of
+  the server must not be able to write it: a script that can write it can enable
+  the functions for the next start.
+
+When they are enabled, the console shows once, at the first request for a
+script:
+
+```
+HTTPD506I HTTPLUA: os.cmd, os.herc, os.storage, os.execute, os.wtor enabled
+```
+
+`HTTPD507E HTTPLUA: system functions disabled, no context block` means that
+HTTPD had no context block left for HTTPLUA. The functions then stay disabled;
+raise `CGI_CONTEXT_POINTERS` in the HTTPD parmlib member and restart HTTPD.
+
+The HTTPD User's Guide shows a session in
+[Functions That Act on the Whole System](https://mvslovers.readthedocs.io/projects/httpd/en/latest/guide/ug-security.html#ug-security-lua-sysfunc).
+
+## Coming with HTTPLUA 1.1.0: data sets need a login
+
+From HTTPLUA 1.1.0 on, a script needs a logged-in user to access data sets. A
+script on a public route that uses data sets stops working with 1.1.0. Look for
+such scripts now, and plan a route with a login for them (see
+[Logins](#logins)).
 
 ## Building
 
@@ -186,6 +260,13 @@ whatever `CODEPAGE=` says, so copy `.html`, `.css` and the like with
 ### When a script does not load
 
 A script that Lua cannot compile is a script that fails: see the next section.
+
+HTTPLUA loads Lua source only. A precompiled chunk, such as `LUAC` output or the
+result of `string.dump()`, fails with
+`precompiled chunk refused, only Lua source is loaded`: a requested script of
+this kind is answered `500 script failed`, `load()` and `loadfile()` return
+`nil` and the message, `dofile()` and `require()` raise it. With the mode `t`,
+`load()` and `loadfile()` give the message of Lua itself. Install the source.
 
 ## When a script fails
 
