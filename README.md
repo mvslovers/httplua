@@ -361,7 +361,7 @@ an MVS data set or DD name. The name decides which, and only that one is tried:
 | anything else: `SYS2.PARMLIB(X)`, `list.txt` | a data set |
 
 Give a UFS file as a path with a `/`. A UFS file is opened with the rights of
-the user of the request; on a public route that is nobody.
+the user of the request, or as _nobody_ when the request has no login.
 
 Limits of UFS files:
 
