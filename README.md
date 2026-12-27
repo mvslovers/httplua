@@ -402,6 +402,60 @@ When the memory runs out later, while the script is compiled or runs, the
 script fails (see [When a script fails](#when-a-script-fails)), and the console
 message ends with `not enough memory`.
 
+## C stack and region size
+
+HTTPLUA asks for 128 KB of C stack for each request, as one block in the region
+of HTTPD. The interpreter, the data of the script and its output come on top.
+
+### Nesting
+
+Calls that nest on the C stack are limited by it: `pcall`, metamethods,
+`string.gsub` callbacks, `table.sort` comparators, `coroutine.resume`,
+`require`, and the compiler for nested source. Before the stack is used up, Lua
+ends such a call with the error `C stack overflow`, which `pcall` catches; a
+script that does not catch it is answered `500 script failed`. Recursion from one
+Lua function into another does not use the C stack.
+
+Levels reached by a script that does nothing else:
+
+| Recursion through | Levels |
+|---|---|
+| `__index` table as the replacement of `string.gsub` | 41 |
+| `string.gsub` callback | 46 |
+| `pcall` | 63 |
+| `require` | 88 |
+| `__add` | 103 |
+| source: functions inside functions | 50 |
+| source: parentheses, tables, calls | 100 |
+
+At the deepest level a library function that itself has to call Lua or C can
+fail with the same error, for example `string.rep` with a result of more than a
+few hundred bytes.
+
+### Region size
+
+**Keep `REGION=8M`**, the value of the HTTPD procedure. It was measured with
+`MAXTASK` at its default of 9 and 8 requests at a time, 80 in a run, three
+runs for each size. Every script wrote a file of its own to UFS and read it back
+in several ways for 6 to 10 seconds. The system was MVS/CE with 2 CPUs.
+
+| File of each request | Requests | 503 | 500 `not enough memory` |
+|---|---|---|---|
+| 36 KB | 240 | 0 | 0 |
+| 76 KB | 240 | 0 | 0 |
+
+This is not a limit that holds for every script. Scripts that hold more data, or
+more requests at once, can run out of memory:
+
+- If there is no block of 128 KB left, the script does not start. The request is
+  answered `503 External program HTTPLUA failed with U0801 ABEND`, and the
+  console shows `@@CRT0 - No storage for C stack`.
+- If memory runs out while the script runs, it fails (see
+  [When a script fails](#when-a-script-fails)) with `not enough memory`.
+
+In both cases, lower `MAXTASK` in the HTTPD parmlib member, so that fewer
+requests run at the same time.
+
 ## Routes and logins
 
 httplua runs one file: the script that HTTPD names for the request. HTTPD names
