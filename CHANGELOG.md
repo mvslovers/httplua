@@ -5,8 +5,8 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 ## 1.0.0 (not released yet)
 
 HTTPLUA is built with LIBC/370 (libc370) 2.30.2, up to now 2.6.1. The entries
-below come with it, except those on `os.exit()` and on the system functions,
-which are changes in HTTPLUA itself.
+below come with it, except those on `os.exit()`, on the system functions and on
+precompiled chunks, which are changes in HTTPLUA itself.
 
 ### Fixed
 
@@ -38,6 +38,13 @@ which are changes in HTTPLUA itself.
 
 ### Changed
 
+- HTTPLUA loads Lua source only. A precompiled (binary) chunk, such as `LUAC`
+  output or the result of `string.dump()`, is refused with a Lua error,
+  whichever way it is loaded: a requested script of this kind is answered with
+  `500 script failed`, `load()` and `loadfile()` return `nil` and a message,
+  `dofile()` and `require()` raise the error. A script that has to run has to be
+  installed as source
+  ([#85](https://github.com/mvslovers/httplua/issues/85)).
 - `os.cmd`, `os.herc`, `os.storage`, `os.execute` and `os.wtor` are disabled
   unless the server configuration enables them: each returns `nil` and a
   message, and the script goes on. A server whose scripts use one of them needs the line
