@@ -157,6 +157,43 @@ The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
 With a module built from sources that lack the fix, most cases get no answer at
 all.
 
+## `sysfunc.py`: the system functions are disabled unless enabled
+
+The test asks `sysfunc.lua`, which calls `os.cmd`, `os.herc`, `os.storage`,
+`os.execute` and `os.wtor` with a harmless argument and without one, also
+through `require`, the registry and a coroutine. `os.wtor` with a text waits
+for the operator, so the script makes that call only after `os.wtor()` without
+an argument was refused. Without `--enabled` every call has to give `nil`
+and a message, also when the request names `CGILUA_SYSFUNCS` in a header or in
+its query. It changes no file.
+
+### Set it up
+
+1. Put `sysfunc.lua` into the document root of HTTPD in CP037, as for the
+   scripts of `script-error.py`, and give it a public route:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+2. Give HTTPD a `SYSENV` DD, without `FREE=CLOSE`, on a data set you can change
+   while the server runs.
+
+### Run it
+
+```bash
+python3 test/live/sysfunc.py http://HOST:PORT              # without the setting
+python3 test/live/sysfunc.py http://HOST:PORT --enabled    # CGILUA_SYSFUNCS=YES
+```
+
+The setting counts from the first request of a server on. So check also that
+changing it changes nothing until HTTPD is restarted, in both directions. After
+a restart with `YES`, `--parallel 8` sends the first requests at once; the
+console then shows `HTTPD506I` once.
+
+With a module built from sources that lack the setting, every call runs, so the
+run without `--enabled` fails.
+
 ## `alloc-fail.py`: a request without memory for Lua is answered 500
 
 The test refuses Lua's requests for memory from the N-th one on, for

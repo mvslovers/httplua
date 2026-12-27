@@ -5,8 +5,8 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 ## 1.0.0 (not released yet)
 
 HTTPLUA is built with LIBC/370 (libc370) 2.30.2, up to now 2.6.1. The entries
-below come with it, except the one on `os.exit()`, which is a change in HTTPLUA
-itself.
+below come with it, except those on `os.exit()` and on the system functions,
+which are changes in HTTPLUA itself.
 
 ### Fixed
 
@@ -38,6 +38,12 @@ itself.
 
 ### Changed
 
+- `os.cmd`, `os.herc`, `os.storage`, `os.execute` and `os.wtor` are disabled
+  unless the server configuration enables them: each returns `nil` and a
+  message, and the script goes on. A server whose scripts use one of them needs the line
+  `CGILUA_SYSFUNCS=YES` in the `SYSENV` or `ENVIRON` DD of HTTPD. It applies
+  from the start of the server to its end, so restart HTTPD after changing it
+  ([#76](https://github.com/mvslovers/httplua/issues/76)).
 - `os.time{...}` reads the table as local time, as `os.date("*t")` writes it.
   Up to now it read it as GMT, so `os.time(os.date("*t"))` was off by the time
   zone offset. This matters where the offset is not zero (the system's, or `TZ`
