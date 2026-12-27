@@ -36,8 +36,8 @@ mbt deploy   # XMIT + upload + RECEIVE into HTTPLUA.DEV.LINKLIB
 | `mvslovers/httpd`  | CGI module interface (`httpcgi.h`, libhttpd) |
 | `mvslovers/ufsd`   | UFS filesystem access (libufs) |
 
-**libc370** is the cc370 sysroot (`-lc`; provides the C runtime, `mvs/racf.h`,
-`ibm/mvs/ihaacee.h`), not a declared dependency. To develop against an unreleased lua370,
+**libc370** is the cc370 sysroot (`-lc`; provides the C runtime), not a declared
+dependency. To develop against an unreleased lua370,
 use a gitignored `.mbt/deps.local.toml` `[override]` pointing at `../lua370`.
 
 ## Source Files
