@@ -5,10 +5,21 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 ## 1.0.0 (not released yet)
 
 HTTPLUA is built with LIBC/370 (libc370) 2.30.2, up to now 2.6.1. The entries
-below come with it.
+below come with it, except the one on `os.exit()`, which is a change in HTTPLUA
+itself.
 
 ### Fixed
 
+- `os.exit()` ends the script, and the request is answered. Up to now it ended
+  HTTPLUA in the middle of the script: the client got no answer, and each such
+  request left three DD entries and about 30 KB of storage behind in HTTPD.
+  `os.exit()`, `os.exit(true)` and `os.exit(0)` now answer the request as if
+  the script had reached its end at this point: what it has written so far is
+  sent, also a status line of its own. `os.exit(false)` and any other number
+  give `500 script failed`; a status already sent by `http.print()` stays. The
+  call has limits, for example inside a function that feeds `load()`: see
+  "Ending a script with `os.exit()`" in the README
+  ([#62](https://github.com/mvslovers/httplua/issues/62)).
 - Requests that ran at the same time could use each other's temporary data
   sets. A script with `io.tmpfile()` or `os.tmpname()` then ended its request
   with `503` and abend `S213`
