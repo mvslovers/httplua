@@ -12,6 +12,7 @@
 #include "libufs.h"
 #include "dspath.h"
 #include "tmpdsn.h"
+#include "sysfunc.h"
 #include "httpcgi.h"
 #include <mvs/dynalloc.h>
 #include <buildstamp.h>
@@ -79,6 +80,7 @@ static void report_output(const char *stream, const char *failed, int err,
 static int close_output(FILE **fp, const char *stream, const char *script);
 static void no_state(HTTPC *httpc, const char *script, const char *why);
 static int open_state(lua_State *L);
+static SFCTX *sysfunc_ctx(HTTPD *httpd);
 static int load_script(lua_State *L);
 static int run_script(lua_State *L);
 static int script_exit(lua_State *L);
@@ -580,7 +582,15 @@ static void no_state(HTTPC *httpc, const char *script, const char *why) {
   not_started(httpc);
 }
 
-/* Opens the libraries, installs http and os.exit and sets the search paths.
+/* NULL when HTTPD has none to give */
+static SFCTX *sysfunc_ctx(HTTPD *httpd) {
+  if (!httpx || !httpx->http_cgictx_get)
+    return NULL;
+  return http_cgictx_get(httpd, SF_EYE, sizeof(SFCTX));
+}
+
+/* Opens the libraries, installs http and os.exit, disables the system
+   functions unless argument 2 is true and sets the search paths.
    All of it allocates, so it runs under lua_pcall(): a Lua error outside a
    protected call ends in abort(). */
 static int open_state(lua_State *L) {
@@ -588,6 +598,8 @@ static int open_state(lua_State *L) {
   const char *cgilua_cpath = getenv("CGILUA_CPATH");
 
   luaL_openlibs(L);
+  if (!lua_toboolean(L, 2))
+    sfblock(L);
   luaL_requiref(L, "http", open_http, 1);
 
   /* os.exit() of the Lua library calls exit(), which ends HTTPLUA where it
@@ -724,12 +736,16 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   unsigned errors = 0;
   char dataset[256];
   SCRIPTEXIT ex;
+  int sysfuncs;
 
   ex.armed = 0;
   ex.called = 0;
   ex.status = 0;
 
   // wtof("%s: enter script=\"%s\"", __func__, script);
+
+  /* settled before the first script of this server runs */
+  sysfuncs = sfallow(sysfunc_ctx(httpd), getenv(SF_SETTING));
 
   /* create new Lua state */
   L = luaL_newstate();
@@ -742,7 +758,8 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   /* a C function without upvalues is pushed without an allocation */
   lua_pushcfunction(L, open_state);
   lua_pushlightuserdata(L, &ex);
-  rc = lua_pcall(L, 1, 0, 0);
+  lua_pushboolean(L, sysfuncs);
+  rc = lua_pcall(L, 2, 0, 0);
   if (rc != LUA_OK) {
     /* only a string: converting another value would allocate */
     no_state(httpc, script,

@@ -50,6 +50,12 @@ rent = false          # mbtcheck.h keeps file-static counters
 [test.TSTTMPDS]
 rent = false          # mbtcheck.h keeps file-static counters
 
+# TSTSYSFN: #76 -- only CGILUA_SYSFUNCS=YES enables os.cmd, os.herc, os.storage
+# and os.execute, and what the first request reads holds. The TU #includes
+# src/sysfunc.c -- do not list sysfunc.c here.
+[test.TSTSYSFN]
+rent = false          # mbtcheck.h keeps file-static counters
+
 # TSTUFSPM: #43 -- makes the two files test/live/ufs-user.py works on, with
 # their modes. MVS only: it needs a running UFSD and ends with 0, doing
 # nothing, where the directory /luatest is missing.
