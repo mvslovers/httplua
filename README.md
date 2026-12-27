@@ -47,7 +47,7 @@ a `/` is a data set name, so a value used as a whole file name can leave UFS.
 Checking for a `/` is not enough: a name that starts with `'` or `DD:` is not a
 UFS path either. **Never give data from a request to `load()`:** it runs the
 text as Lua code, and that code can do all that the script can do. Do not pass
-such a value to `dofile()` or `require()` either, nor to one of the
+such a value to `dofile()`, `loadfile()` or `require()` either, nor to one of the
 [system functions](#system-functions-are-disabled-by-default) where they are
 enabled.
 
@@ -80,12 +80,17 @@ HTTPD with wide rights:
 - It uses data sets with the rights of the server (see above).
 - It has the whole `debug` library of Lua.
 - It can write any text to the console with `os.wto()`. It can fill the console
-  and imitate the messages of other programs. It cannot issue a command this
-  way.
+  and imitate the messages of other programs, and a console automation also acts
+  on an imitated message. It cannot issue a command this way.
 - The system functions below are disabled unless you enable them. Disabling them
   does not make a sandbox.
 
-So limit who may write to the directories that hold scripts and Lua modules.
+So limit who may write to the directories and data sets that hold scripts and
+Lua modules. Unless `CGILUA_PATH` or `LUA_PATH` sets another list, `require()`
+looks for a module as a member of these data sets, in this order:
+`userid.LUA370.LUA`, `userid.LUA`, `LUA370.LUA`, `LUA370.LOCAL.LUA` and
+`LUA370.SHARE.LUA`. `userid` is normally the user ID of the server. Limit also
+who may create these data sets.
 
 ## System functions are disabled by default
 
@@ -102,15 +107,17 @@ HTTPD procedure, or of the `ENVIRON` DD if there is no `SYSENV`:
 CGILUA_SYSFUNCS=YES
 ```
 
-- The name starts in column 1, without a blank around the `=`, and the value is
-  `YES` in capitals. Anything else leaves the functions disabled.
+- The value is `YES` in capitals; any other value leaves the functions disabled.
+  Blanks before the name and around the `=` do not matter. To disable the
+  functions again, remove the line or put a `*` in column 1, and restart HTTPD.
 - If the procedure has neither DD, add one, without `FREE=CLOSE`:
   `//SYSENV   DD  DSN=SYS2.PARMLIB(HTTPENV),DISP=SHR`
 - Restart HTTPD. The setting is read at the first request for a script after the
   start and applies until HTTPD stops.
 - It applies to every script on every route, also on a public one.
-- The user ID of the server must not be able to write this data set: a script
-  that can write it can enable the functions for the next start.
+- Let only the administrators of the server write this data set. The user ID of
+  the server must not be able to write it: a script that can write it can enable
+  the functions for the next start.
 
 When they are enabled, the console shows once, at the first request for a
 script:
