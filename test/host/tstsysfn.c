@@ -51,7 +51,7 @@ static void wtof(const char *fmt, ...) {
 static char table[16];        /* the global that was asked for */
 static lua_CFunction pushed;  /* the C function on top, NULL if none */
 static int depth;             /* values sysfunc.c left on the stack */
-static int fields;
+static unsigned fields;
 static char field[8][16];
 static lua_CFunction value[8];
 static int nils;

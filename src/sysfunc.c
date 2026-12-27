@@ -1,4 +1,5 @@
-/* SYSFUNC.C - whether a script gets os.cmd, os.herc, os.storage, os.execute */
+/* SYSFUNC.C - which scripts are offered the functions that act on the whole
+   system */
 #include <string.h>
 
 /* its test brings a lock() and a wtof() of its own */
@@ -44,10 +45,8 @@ static int sfrefuse(lua_State *L) {
    them, also not through the debug library. */
 void sfblock(lua_State *L) {
   static const char *const names[] = {"cmd", "herc", "storage", "execute"};
-  unsigned i;
-
   lua_getglobal(L, "os");
-  for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+  for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
     lua_pushcfunction(L, sfrefuse);
     lua_setfield(L, -2, names[i]);
   }
