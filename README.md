@@ -16,6 +16,53 @@ builds a single load module, **HTTPLUA**.
 - EBCDIC-aware — scripts are in CP037; httpd translates their output for the
   client (see [Putting a script into UFS](#putting-a-script-into-ufs))
 
+## Warning: a script uses data sets as the server
+
+> [!WARNING]
+> A script uses data sets with the rights of the server, **not** with the rights
+> of the user who is logged on. `AUTH=` and `RES=` decide who may call a script.
+> They do not limit the data sets that the script can use. **Never use a value
+> from a request as a data set name without checking it.**
+
+HTTPLUA does not log on as the user of the request. When a script opens a data
+set, the security system checks the open against the identity that the HTTPD
+address space has at that moment. Normally this is the user ID in `STCUSER` of
+the HTTPD procedure (default `HTTPD`). A script on a public route and a script
+behind a login have the same access to data sets. UFS files are different: they
+are opened with the rights of the user of the request
+(see [Files in a script](#files-in-a-script)).
+
+A known defect ([httpd#176](https://github.com/mvslovers/httpd/issues/176)): the
+identity belongs to the whole address space. mvsMF switches it to its own user
+for as long as its request runs, so a script that runs at the same time opens
+data sets with the rights of that user.
+
+**Values from a request.** Everything in `http.vars` that comes from the client
+(`QUERY_…`, `POST_…`, `HTTP_…`, `REQUEST_PATH`) can hold any text. Do not make
+a data set name, or a part of one, from it. Keep the names that the script may
+use in a list in the script and let the value select one of them. A name without
+a `/` is a data set name, so a value used as a whole file name can leave UFS.
+
+**What the server's user ID may do.** What the security system allows this user
+ID, it allows every script.
+
+- Give it READ on the data sets that the server needs, and beyond that only the
+  access that your scripts and server modules need.
+- Give it no Operations authority, and do not connect it to the group `ADMIN` or
+  `STCGROUP`.
+- On the profiles that TK5 Update 6 and MVS/CE ship, `DATASET *` gives every
+  user READ, so the server and every script can read each data set that no
+  narrower profile protects. Give such data sets a profile of their own.
+
+**When the logon of the server fails** (`HTTPD004W` or `HTTPD003W` at the
+start), HTTPD goes on with the identity that the task was started with. If that
+is `STC` in the group `STCGROUP`, it has ALTER on every data set on the stock
+profiles, and so has every script. Stop HTTPD, correct the user ID and start it
+again.
+
+The HTTPD User's Guide describes this in
+[Lua Scripts Run With the Identity of the Server](https://mvslovers.readthedocs.io/projects/httpd/en/latest/guide/ug-security.html#ug-security-lua).
+
 ## Building
 
 httplua uses [mbt](https://github.com/mvslovers/mbt) 3 — a host build with the
