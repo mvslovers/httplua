@@ -72,13 +72,13 @@ static void ufs_fclose(UFSFILE **fp) { (void)fp; }
 
 /* ---- the Lua API luaopen_package() sees --------------------------------- */
 static char top[512];   /* the string pushed last */
-static char path[512];  /* package.path ... */
-static char cpath[512]; /* ... and package.cpath, as stored */
+static char pkg_path[512];  /* package.path ... */
+static char pkg_cpath[512]; /* ... and package.cpath, as stored */
 static char userdata[2][512];
 static int userdatas;
 
 static void keep(char *to, const char *from) {
-  snprintf(to, sizeof(path), "%s", from);
+  snprintf(to, sizeof(pkg_path), "%s", from);
 }
 
 void *lua_newuserdatauv(lua_State *L, size_t size, int n) {
@@ -113,9 +113,9 @@ void lua_setfield(lua_State *L, int idx, const char *k) {
   (void)L;
   (void)idx;
   if (strcmp(k, "path") == 0)
-    keep(path, top);
+    keep(pkg_path, top);
   else if (strcmp(k, "cpath") == 0)
-    keep(cpath, top);
+    keep(pkg_cpath, top);
 }
 
 void luaL_buffinit(lua_State *L, luaL_Buffer *B) {
@@ -209,34 +209,115 @@ void lua_settop(lua_State *L, int idx) {
   (void)idx;
 }
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-parameter"
 /* what only require() and package.loadlib() call: never reached */
-void lua_rotate(lua_State *L, int idx, int n) { abort(); }
-void lua_copy(lua_State *L, int fromidx, int toidx) { abort(); }
-int lua_isstring(lua_State *L, int idx) { abort(); }
-int lua_type(lua_State *L, int idx) { abort(); }
-const char *lua_tolstring(lua_State *L, int idx, size_t *len) { abort(); }
-void *lua_touserdata(lua_State *L, int idx) { abort(); }
-void lua_pushnil(lua_State *L) { abort(); }
-const char *lua_pushlstring(lua_State *L, const char *s, size_t len) { abort(); }
-void lua_pushboolean(lua_State *L, int b) { abort(); }
-void lua_pushlightuserdata(lua_State *L, void *p) { abort(); }
-void lua_callk(lua_State *L, int nargs, int nresults, lua_KContext ctx,
-               lua_KFunction k) { abort(); }
-const char *luaL_checklstring(lua_State *L, int arg, size_t *l) { abort(); }
-const char *luaL_optlstring(lua_State *L, int arg, const char *def,
-                            size_t *l) { abort(); }
-int luaL_error(lua_State *L, const char *fmt, ...) { abort(); }
-int luaL_loadfilex(lua_State *L, const char *filename,
-                   const char *mode) { abort(); }
-lua_Integer luaL_len(lua_State *L, int idx) { abort(); }
-void luaL_addgsub(luaL_Buffer *b, const char *s, const char *p,
-                  const char *r) { abort(); }
-const char *luaL_gsub(lua_State *L, const char *s, const char *p,
-                      const char *r) { abort(); }
-void luaL_addvalue(luaL_Buffer *B) { abort(); }
-#pragma GCC diagnostic pop
+void lua_rotate(lua_State *L, int idx, int n) {
+  (void)L;
+  (void)idx;
+  (void)n;
+  abort();
+}
+void lua_copy(lua_State *L, int fromidx, int toidx) {
+  (void)L;
+  (void)fromidx;
+  (void)toidx;
+  abort();
+}
+int lua_isstring(lua_State *L, int idx) {
+  (void)L;
+  (void)idx;
+  abort();
+}
+int lua_type(lua_State *L, int idx) {
+  (void)L;
+  (void)idx;
+  abort();
+}
+const char *lua_tolstring(lua_State *L, int idx, size_t *len) {
+  (void)L;
+  (void)idx;
+  (void)len;
+  abort();
+}
+void *lua_touserdata(lua_State *L, int idx) {
+  (void)L;
+  (void)idx;
+  abort();
+}
+void lua_pushnil(lua_State *L) {
+  (void)L;
+  abort();
+}
+const char *lua_pushlstring(lua_State *L, const char *s, size_t len) {
+  (void)L;
+  (void)s;
+  (void)len;
+  abort();
+}
+void lua_pushboolean(lua_State *L, int b) {
+  (void)L;
+  (void)b;
+  abort();
+}
+void lua_pushlightuserdata(lua_State *L, void *p) {
+  (void)L;
+  (void)p;
+  abort();
+}
+void lua_callk(lua_State *L, int nargs, int nresults, lua_KContext ctx, lua_KFunction k) {
+  (void)L;
+  (void)nargs;
+  (void)nresults;
+  (void)ctx;
+  (void)k;
+  abort();
+}
+const char *luaL_checklstring(lua_State *L, int arg, size_t *l) {
+  (void)L;
+  (void)arg;
+  (void)l;
+  abort();
+}
+const char *luaL_optlstring(lua_State *L, int arg, const char *def, size_t *l) {
+  (void)L;
+  (void)arg;
+  (void)def;
+  (void)l;
+  abort();
+}
+int luaL_error(lua_State *L, const char *fmt, ...) {
+  (void)L;
+  (void)fmt;
+  abort();
+}
+int luaL_loadfilex(lua_State *L, const char *filename, const char *mode) {
+  (void)L;
+  (void)filename;
+  (void)mode;
+  abort();
+}
+lua_Integer luaL_len(lua_State *L, int idx) {
+  (void)L;
+  (void)idx;
+  abort();
+}
+void luaL_addgsub(luaL_Buffer *b, const char *s, const char *p, const char *r) {
+  (void)b;
+  (void)s;
+  (void)p;
+  (void)r;
+  abort();
+}
+const char *luaL_gsub(lua_State *L, const char *s, const char *p, const char *r) {
+  (void)L;
+  (void)s;
+  (void)p;
+  (void)r;
+  abort();
+}
+void luaL_addvalue(luaL_Buffer *B) {
+  (void)B;
+  abort();
+}
 
 #include "../../src/loadlib.c"
 
@@ -256,8 +337,8 @@ static void open_package(const char *lua_path, const char *lua_cpath) {
   if (lua_cpath)
     setenv("LUA_CPATH", lua_cpath, 1);
   userdatas = 0;
-  path[0] = 0;
-  cpath[0] = 0;
+  pkg_path[0] = 0;
+  pkg_cpath[0] = 0;
   luaopen_package(NULL);
 }
 
@@ -269,22 +350,22 @@ static void is(const char *got, const char *want, const char *what) {
 
 int main(void) {
   open_package(NULL, NULL);
-  is(path, PATH_DFT, "package.path is the default");
-  is(cpath, CPATH_DFT, "package.cpath is the default");
+  is(pkg_path, PATH_DFT, "package.path is the default");
+  is(pkg_cpath, CPATH_DFT, "package.cpath is the default");
 
   /* ";;" stands for the default list */
   open_package(";;", ";;");
-  is(path, PATH_DFT, "LUA_PATH ;;");
-  is(cpath, CPATH_DFT, "LUA_CPATH ;;");
+  is(pkg_path, PATH_DFT, "LUA_PATH ;;");
+  is(pkg_cpath, CPATH_DFT, "LUA_CPATH ;;");
 
   open_package("A.LUA(?);;B.LUA(?)", "A.LINKLIB(?);;B.LINKLIB(?)");
-  is(path, "A.LUA(?);" PATH_DFT ";B.LUA(?)", "LUA_PATH around ;;");
-  is(cpath, "A.LINKLIB(?);" CPATH_DFT ";B.LINKLIB(?)", "LUA_CPATH around ;;");
+  is(pkg_path, "A.LUA(?);" PATH_DFT ";B.LUA(?)", "LUA_PATH around ;;");
+  is(pkg_cpath, "A.LINKLIB(?);" CPATH_DFT ";B.LINKLIB(?)", "LUA_CPATH around ;;");
 
   /* a path without ";;" is the whole list */
   open_package("A.LUA(?)", "A.LINKLIB(?)");
-  is(path, "A.LUA(?)", "LUA_PATH alone");
-  is(cpath, "A.LINKLIB(?)", "LUA_CPATH alone");
+  is(pkg_path, "A.LUA(?)", "LUA_PATH alone");
+  is(pkg_cpath, "A.LINKLIB(?)", "LUA_CPATH alone");
 
   return mbt_test_summary("TSTPKGPT");
 }
