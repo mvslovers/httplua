@@ -71,6 +71,18 @@ function cases.tbc()
   os.exit()
 end
 
+-- one inside a coroutine that is left is not closed
+function cases.tbcco()
+  print("kept")
+  coroutine.wrap(function()
+    local _ <close> = setmetatable({}, {__close = function()
+      print("closed")
+    end})
+    os.exit()
+  end)()
+  print("not sent")
+end
+
 -- finalizers: one collected while the script runs, one only when the Lua
 -- state is closed, which is after the answer
 function cases.gcrun()

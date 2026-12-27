@@ -33,6 +33,7 @@ CASES = (
     ('coroutine', 200, b'kept\n'),
     ('nested', 200, b'kept\n'),
     ('tbc', 200, b'kept\nclosed\n'),
+    ('tbcco', 200, b'kept\n'),
     ('gcrun', 200, b'kept\n'),
     ('gcclose', 200, b'kept\n'),
     ('false',) + FAILED,

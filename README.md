@@ -182,12 +182,16 @@ HTTPD418E os.exit() with status 1
 ```
 
 The Lua state is always closed, whatever the second argument of `os.exit()`
-says: pending to-be-closed variables (`<close>`) are closed, and what they
-`print()` is part of the output. Finalizers (`__gc`) that run then can no longer
-add to the answer.
+says. Pending to-be-closed variables (`<close>`) outside a coroutine are closed,
+and what they `print()` is part of the output. Those inside a coroutine are not
+closed: their `__close` never runs, and no message tells so. Do not leave output
+or unfinished work to it. Finalizers (`__gc`) that run when the state is closed
+can no longer add to the answer.
 
-Do not call `os.exit()` inside a function that feeds `load()`. The request is
-answered, but each one leaves a few KB of storage behind in HTTPD.
+Do not call `os.exit()` inside a function that feeds `load()`, nor from a `__gc`
+function that may run while Lua compiles (`load()`, `loadfile()`, `require()`).
+The request is answered, but each one can leave a few KB of storage behind in
+HTTPD, and `loadfile()` and `require()` do not close the file they were reading.
 
 ## When a script's output is incomplete
 
