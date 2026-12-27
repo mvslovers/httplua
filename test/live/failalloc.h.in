@@ -1,0 +1,5 @@
+/* test only, see failalloc.c */
+#include <stddef.h>
+
+void *fanew(void);
+int farefuse(void *ud, const void *ptr, size_t osize, size_t nsize);

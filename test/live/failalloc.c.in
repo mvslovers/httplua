@@ -1,0 +1,44 @@
+/* Test only, never part of the module: refuses the memory Lua asks for from
+   the N-th request on, N = ?fail=N of the request.  alloc-fail.py puts this
+   file into a copy of the source tree and hooks it into l_alloc(). */
+#include <stdlib.h>
+#include <mvs/wto.h>
+#include "httpcgi.h"
+#include "failalloc.h"
+
+extern HTTPC *cgihttpc(void);
+#define httpx http_get_httpx(httpd)
+
+typedef struct {
+  long fail_at; /* first request for memory that is refused, 0 = none */
+  long count;   /* requests for memory so far */
+} FAILALLOC;
+
+/* one per lua_State; left to the server to free with the request */
+void *fanew(void) {
+  FAILALLOC *fa = calloc(1, sizeof(FAILALLOC));
+  HTTPC *httpc = cgihttpc();
+
+  if (fa && httpc) {
+    HTTPD *httpd = httpc->httpd; /* the http_*() macros go through it */
+    const char *p = (const char *)http_get_env(httpc, "QUERY_FAIL");
+
+    if (p)
+      fa->fail_at = atol(p);
+  }
+  return fa;
+}
+
+int farefuse(void *ud, const void *ptr, size_t osize, size_t nsize) {
+  FAILALLOC *fa = ud;
+
+  /* frees and shrinking blocks are never refused */
+  if (!fa || (ptr && nsize <= osize))
+    return 0;
+  fa->count++;
+  if (!fa->fail_at || fa->count < fa->fail_at)
+    return 0;
+  if (fa->count == fa->fail_at)
+    wtof("FAILALLOC from request %ld, %u bytes", fa->fail_at, (unsigned)nsize);
+  return 1;
+}
