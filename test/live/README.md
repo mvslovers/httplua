@@ -127,3 +127,49 @@ python3 test/live/script-error.py http://HOST:PORT
 ```
 
 The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
+
+## `alloc-fail.py`: a request without memory for Lua is answered 500
+
+The test refuses Lua's requests for memory from the N-th one on, for
+N = 1, 2, 3 and so on, until the script is served: creating the state, opening
+the libraries, installing `http`, setting the search paths, loading and running
+the script. It expects `500 script not started` or `500 script failed`, and
+after each of these a normal answer to the next request. It changes no file.
+
+The module under test is not the one that ships: `prepare` copies the sources
+and hooks `failalloc.c.in` into the allocator of the copy.
+
+### Set it up
+
+1. Make the copy, then build and deploy it as usual:
+
+   ```bash
+   python3 test/live/alloc-fail.py prepare /some/new/dir
+   cd /some/new/dir && mbt deps && mbt build && mbt deploy --target NAME
+   ```
+
+2. Put `allocfail.lua` into the document root of HTTPD in CP037, as for the
+   scripts of `script-error.py`, and give it a public route:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+3. To cover the search paths too, give HTTPD a `SYSENV` DD that sets
+   `CGILUA_PATH` and `CGILUA_CPATH`. Code it without `FREE=CLOSE`: HTTPLUA
+   reads it in every request.
+
+### Run it
+
+```bash
+python3 test/live/alloc-fail.py run http://HOST:PORT
+```
+
+Every N is two requests. A full run is about 850 requests and takes some 20
+minutes on a system with one CPU.
+`--only 1,50,200` asks for single values of N. The last line is `RESULT ok` or
+`RESULT FAILED n`, the exit code 0 or 1. The console names the refused request
+(`FAILALLOC from request N`).
+
+With a module built from sources that lack the fix, a request abends (`503`,
+`S0C4`) or gets no answer at all.

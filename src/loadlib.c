@@ -791,17 +791,16 @@ typedef struct pscb {
 	short   pscbuptl;
 } PSCB;
 
-static char *makepath(void) 
+static char *makepath(lua_State *L)
 {
 	CLIBPPA *ppa = __ppaget();
 	ACEE *acee = racf_get_acee();
-	char *path = calloc(1, strlen(LUA_PATH_DEFAULT)+128);
+	/* a userdata: nothing to free when a later step raises an error */
+	char *path = lua_newuserdatauv(L, strlen(LUA_PATH_DEFAULT)+128, 0);
 	char prefix[12] = {0};
 	char userid[12] = {0};
 	int	 pos   = 0;
 	int	 i;
-
-	if (!path) goto quit;
 
 	if (ppa && ppa->ppapscb) {
 		/* we have a TSO PSCB control block */
@@ -839,21 +838,19 @@ static char *makepath(void)
 
 	strcpy(&path[pos], LUA_PATH_DEFAULT);
 	// wtodumpf(path, strlen(path), "%s: path", __func__);
-quit:
 	return path;
 }
 
-static char *makecpath(void) 
+static char *makecpath(lua_State *L)
 {
 	CLIBPPA *ppa = __ppaget();
 	ACEE *acee = racf_get_acee();
-	char *cpath = calloc(1, strlen(LUA_PATH_DEFAULT)+128);
+	/* a userdata: nothing to free when a later step raises an error */
+	char *cpath = lua_newuserdatauv(L, strlen(LUA_PATH_DEFAULT)+128, 0);
 	char prefix[12] = {0};
 	char userid[12] = {0};
 	int	 pos   = 0;
 	int	 i;
-
-	if (!cpath) goto quit;
 	
 	if (ppa && ppa->ppapscb) {
 		/* we have a TSO PSCB control block */
@@ -892,36 +889,21 @@ static char *makecpath(void)
 	strcpy(&cpath[pos], LUA_CPATH_DEFAULT);
 	// wtodumpf(cpath, strlen(cpath), "%s: cpath", __func__);
 
-quit:
 	return cpath;
 }
 
 LUAMOD_API int luaopen_package (lua_State *L) {
+  /* first, so that they stay below the 'package' table setpath() works on */
+  char *path = makepath(L);
+  char *cpath = makecpath(L);
+
   createclibstable(L);
   luaL_newlib(L, pk_funcs);  /* create 'package' table */
   createsearcherstable(L);
   /* set paths */
 #if 1
-	{
-		char 	*path = makepath();
-		char    *cpath = makecpath();
-		
-		if (path) {
-			setpath(L, "path", LUA_PATH_VAR, path);
-			free(path);
-		}
-		else {
-			setpath(L, "path", LUA_PATH_VAR, LUA_PATH_DEFAULT);
-		}
-		
-		if (cpath) {
-			setpath(L, "cpath", LUA_CPATH_VAR, cpath);
-			free(cpath);
-		}
-		else {
-			setpath(L, "cpath", LUA_CPATH_VAR, LUA_CPATH_DEFAULT);
-		}
-	}
+	setpath(L, "path", LUA_PATH_VAR, path);
+	setpath(L, "cpath", LUA_CPATH_VAR, cpath);
 #else
   setpath(L, "path", LUA_PATH_VAR, LUA_PATH_DEFAULT);
   setpath(L, "cpath", LUA_CPATH_VAR, LUA_CPATH_DEFAULT);

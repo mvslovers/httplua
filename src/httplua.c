@@ -63,6 +63,9 @@ static const char *server_env(void *ctx, const char *name);
 static void no_script(HTTPC *httpc);
 static void no_ufs(HTTPC *httpc);
 static void not_started(HTTPC *httpc);
+static void no_state(HTTPC *httpc, const char *script, const char *why);
+static int open_state(lua_State *L);
+static int load_script(lua_State *L);
 static int script_failed(lua_State *L, HTTPC *httpc, const char *script);
 static void dumpstack(lua_State *L, const char *funcname);
 static int setLuaPath(lua_State *L, const char *path);
@@ -504,6 +507,41 @@ static void not_started(HTTPC *httpc) {
   httpc->state = CSTATE_DONE;
 }
 
+/* There is no Lua state to run the script in: say why on the console */
+static void no_state(HTTPC *httpc, const char *script, const char *why) {
+  wtof("HTTPD504E HTTPLUA: Lua not set up (%s), script \"%s\" not started",
+       why, script);
+  not_started(httpc);
+}
+
+/* Opens the libraries, installs http and sets the search paths.  All of it
+   allocates, so it runs under lua_pcall(): a Lua error outside a protected
+   call ends in abort(). */
+static int open_state(lua_State *L) {
+  const char *cgilua_path = getenv("CGILUA_PATH");
+  const char *cgilua_cpath = getenv("CGILUA_CPATH");
+
+  luaL_openlibs(L);
+  luaL_requiref(L, "http", open_http, 1);
+
+  if (cgilua_path && cgilua_path[0])
+    setLuaPath(L, cgilua_path);
+  if (cgilua_cpath && cgilua_cpath[0])
+    setLuaCPath(L, cgilua_cpath);
+
+  return 0;
+}
+
+/* Returns the compiled script.  Under lua_pcall() because luaL_loadfilex()
+   allocates outside lua_load(), for the chunk name and for its message. */
+static int load_script(lua_State *L) {
+  const char *filename = lua_touserdata(L, 1);
+
+  if (luaL_loadfile(L, filename) != LUA_OK)
+    return lua_error(L);
+  return 1;
+}
+
 /* The script did not compile or ended with an error.  Unless a status is
    already sent, answer 500 with a text that says nothing about it: the reason
    and the UFS path go to the console only.  Returns 1 when it answered. */
@@ -549,59 +587,27 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   lua_State *L = NULL;
   unsigned lines = 0;
   unsigned errors = 0;
-  char *path = NULL;
   char dataset[256];
-  char *cgilua_path    = getenv("CGILUA_PATH");
-  char *cgilua_cpath   = getenv("CGILUA_CPATH");
 
   // wtof("%s: enter script=\"%s\"", __func__, script);
 
   /* create new Lua state */
   L = luaL_newstate();
-  // wtof("%s: lua_State=0x%08X", __func__, L);
-
-  // dumpstack(L, __func__ );
-
-  /* Open Lua libraries */
-  // wtof("%s: calling luaL_openlibs(L)", __func__);
-  luaL_openlibs(L);
-
-  // dumpstack(L, __func__ );
-
-  /* Install http */
-  // wtof("%s: calling luaL_requiref(L, \"http\", open_http, 1)", __func__);
-  luaL_requiref(L, "http", open_http, 1);
-
-  // dumpstack(L, __func__ );
-  lua_settop(L, 0);
-
-#if 0  /* debugging */
-	path = getLuaPath(L);
-	wtof("%s: path=\"%s\"", __func__, path);
-	if (path) {
-		free(path);
-		path = NULL;
-	}
-#endif /* debugging */
-
-  if (cgilua_path && cgilua_path[0]) {
-    setLuaPath(L, cgilua_path);
+  if (!L) {
+    no_state(httpc, script, "not enough memory");
+    rc = LUA_ERRMEM;
+    goto quit;
   }
 
-  if (cgilua_cpath && cgilua_cpath[0]) {
-    setLuaCPath(L, cgilua_cpath);
+  /* a C function without upvalues is pushed without an allocation */
+  lua_pushcfunction(L, open_state);
+  rc = lua_pcall(L, 0, 0, 0);
+  if (rc != LUA_OK) {
+    /* only a string: converting another value would allocate */
+    no_state(httpc, script,
+             lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "error");
+    goto quit;
   }
-
-#if 0  /* debugging */
-	path = getLuaPath(L);
-	wtof("%s: path=\"%s\"", __func__, path);
-	if (path) {
-		free(path);
-		path = NULL;
-	}
-#endif /* debugging */
-
-  // wtof("%s: ready to process script=%s", __func__, script);
 
   /* script is the full UFS path from SCRIPT_FILENAME */
   if (dscopy(dataset, sizeof(dataset), script)) {
@@ -633,8 +639,11 @@ static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   goto quit;
 
 doit:
-  // wtof("%s: calling luaL_dofile(L,\"%s\")", __func__, dataset);
-  rc = luaL_dofile(L, dataset);
+  lua_pushcfunction(L, load_script);
+  lua_pushlightuserdata(L, dataset);
+  rc = lua_pcall(L, 1, 1, 0);
+  if (!rc)
+    rc = lua_pcall(L, 0, LUA_MULTRET, 0);
   if (rc)
     answered = script_failed(L, httpc, dataset);
 
@@ -662,9 +671,6 @@ doit:
   errors = process_stderr(httpd, httpc, script);
 
 quit:
-  if (path)
-    free(path);
-
   // wtof("%s: calling lua_close(L)", __func__);
   if (L)
     lua_close(L);

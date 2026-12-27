@@ -196,6 +196,17 @@ A request for which there is no space fails at once: HTTPLUA does not ask the
 operator for a volume. When there is room again, requests are served as before;
 HTTPD does not have to be restarted.
 
+The answer is the same when there is not enough memory to set up Lua for the
+request. The console then shows:
+
+```
+HTTPD504E HTTPLUA: Lua not set up (not enough memory), script "/www/app.lua" not started
+```
+
+When the memory runs out later, while the script is compiled or runs, the
+script fails (see [When a script fails](#when-a-script-fails)), and the console
+message ends with `not enough memory`.
+
 ## Routes and logins
 
 httplua runs one file: the script that HTTPD names for the request. HTTPD names
