@@ -5,6 +5,8 @@
 #include <mvs/wto.h>
 #include <mvs/thread.h>
 #include <mvs/link.h>
+#include <mvs/recovery.h>
+#include <mvs/storage.h>
 #include <mvs/xmem.h>
 #include <ext/strutil.h>
 #include "libufs.h"
@@ -40,6 +42,19 @@ static int alloc_dummy(char *ddname);
 static int alloc_temp(char *ddname, int stream);
 static void alloc_failed(const char *purpose, const RB99 *rb99);
 static int free_alloc(const char *ddname);
+
+/* one call of main() under try() */
+typedef struct {
+  int argc;
+  char **argv;
+  int rc;       /* what main() returned */
+  int entered;  /* set when main() is about to be called ... */
+  int returned; /* ... and when it came back */
+} CGIRUN;
+
+static void run_main(CGIRUN *run);
+static void close_files(void);
+static void abend_again(unsigned code);
 static int process_stdout(HTTPD *httpd, HTTPC *httpc);
 static int process_stderr(HTTPD *httpd, HTTPC *httpc, const char *script);
 static int process_print(HTTPD *httpd, HTTPC *httpc, const char *buf);
@@ -76,6 +91,11 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   int parmLen;
   int progLen = 0;
   char parmbuf[310];
+  unsigned char cgisp = 0;  /* heap subpool for main(), 0 = none */
+  unsigned char prevsp = 0; /* ... the one it replaces */
+  CGIRUN run = {0, NULL, 0, 0, 0};
+  unsigned abcode = 0;
+  int abended = 0;
 
   (void)tsojbid; /* part of the CGI calling convention, unused here */
 
@@ -251,7 +271,32 @@ int __start(char *p, char *pgmname, int tsojbid, void **pgmr1) {
   argv[x] = NULL;
   argc = x;
 
-  rc = main(argc, argv);
+  /* What main() allocates belongs to this request: when we abend, HTTPD frees
+     the whole subpool.  Set around main() only -- the three streams above stay
+     in subpool 0, because their DCBs do and are still open at that point.  An
+     HTTPD without this service has 0 in the slot, and nothing is changed. */
+  if (httpc && httpx && httpx->http_cgi_subpool)
+    cgisp = http_cgi_subpool(httpc);
+  if (cgisp)
+    prevsp = __setsp(cgisp);
+
+  run.argc = argc;
+  run.argv = argv;
+  abcode = try(run_main, &run);
+  if (!run.entered) /* no ESTAE to be had: run it without */
+    run.rc = main(argc, argv);
+
+  if (cgisp)
+    __setsp(prevsp);
+
+  rc = run.rc;
+  if (run.entered && !run.returned) {
+    /* Close what is still open here, with the runtime that opened it.  HTTPD's
+       may be a newer libc370, whose CLOSE frees more than an older OPEN
+       obtained (SA0A). */
+    abended = 1;
+    close_files();
+  }
 
 quit:
   if (stdin) {
@@ -275,8 +320,48 @@ quit:
   if (ddstderr[3])
     free_alloc(&ddstderr[3]);
 
+  if (abended)
+    abend_again(abcode);
+
   __exit(rc);
   return (rc);
+}
+
+/* try() gives back the abend code, not what main() returned */
+static void run_main(CGIRUN *run) {
+  run->entered = 1;
+  /* reports where an abend happened, then percolates it to try() */
+  abendrpt(ESTAE_CREATE, DUMP_DEFAULT);
+  run->rc = main(run->argc, run->argv);
+  abendrpt(ESTAE_DELETE, DUMP_DEFAULT);
+  run->returned = 1;
+}
+
+/* after an abend: the streams of __start and whatever the script left open */
+static void close_files(void) {
+  CLIBGRT *grt = __grtget();
+  unsigned n;
+
+  /* backwards: fclose() takes the entry out of the array */
+  for (n = arraycount(&grt->grtfile); n > 0; n--) {
+    FILE *fp = grt->grtfile[n - 1];
+
+    /* an abend here must not replace the one we are handling */
+    if (fp)
+      try(fclose, fp);
+  }
+  stdin = NULL;
+  stdout = NULL;
+  stderr = NULL;
+}
+
+/* HTTPD answers, reports and frees the request's subpool as for any abend.
+   code is 0x00sssuuu as try() returns it, the form SVC 13 takes. */
+static void abend_again(unsigned code) {
+  __asm__("LR\t1,%0\n\t"
+          "SVC\t13"
+          : : "r"(code | 0x80000000) /* with a dump, if there is a DD */
+          : "1");
 }
 
 int main(int argc, char **argv) {
