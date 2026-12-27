@@ -19,6 +19,11 @@ rent = true
 reus = true
 sources = ["src/*.c"]
 
+# test/host/stub stands in for the MVS headers a tested source includes; only
+# the host compiler sees it.
+[build.host]
+cflags = ["-I", "test/host/stub"]
+
 [dependencies]
 "mvslovers/lua370" = ">=1.2.0-dev"
 "mvslovers/httpd" = ">=4.2.0-dev"
@@ -60,6 +65,12 @@ rent = false          # mbtcheck.h keeps file-static counters
 # src/undump.c -- do not list undump.c here.
 [test.TSTUNDMP]
 rent = false          # mbtcheck.h keeps file-static counters
+
+# TSTPKGPT: #89 -- the default search path of require(). The TU #includes
+# src/loadlib.c -- do not list loadlib.c here. Host only: it declares its own
+# MVS control blocks and Lua API.
+[test.TSTPKGPT]
+mvs = false
 
 # TSTUFSPM: #43 -- makes the two files test/live/ufs-user.py works on, with
 # their modes. MVS only: it needs a running UFSD and ends with 0, doing
