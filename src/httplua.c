@@ -15,6 +15,7 @@
 #include "httpcgi.h"
 #include <mvs/dynalloc.h>
 #include <buildstamp.h>
+#include <errno.h>
 
 /* lua370 headers — linked directly, no HTTPLUAX vector */
 #include "lua.h"
@@ -55,7 +56,7 @@ typedef struct {
 static void run_main(CGIRUN *run);
 static void close_files(void);
 static void abend_again(unsigned code);
-static int process_stdout(HTTPD *httpd, HTTPC *httpc);
+static int process_stdout(HTTPD *httpd, HTTPC *httpc, const char *script);
 static int process_stderr(HTTPD *httpd, HTTPC *httpc, const char *script);
 static int process_print(HTTPD *httpd, HTTPC *httpc, const char *buf);
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script);
@@ -63,6 +64,10 @@ static const char *server_env(void *ctx, const char *name);
 static void no_script(HTTPC *httpc);
 static void no_ufs(HTTPC *httpc);
 static void not_started(HTTPC *httpc);
+static void output_incomplete(HTTPC *httpc);
+static void report_output(const char *stream, const char *failed, int err,
+                          const char *dsn, const char *script);
+static int close_output(FILE **fp, const char *stream, const char *script);
 static void no_state(HTTPC *httpc, const char *script, const char *why);
 static int open_state(lua_State *L);
 static int load_script(lua_State *L);
@@ -507,6 +512,53 @@ static void not_started(HTTPC *httpc) {
   httpc->state = CSTATE_DONE;
 }
 
+/* What the script printed did not all get into STDOUT, or cannot be read back:
+   send none of it.  A script that used http.print() has its status already. */
+static void output_incomplete(HTTPC *httpc) {
+  HTTPD *httpd = httpc->httpd;
+
+  if (httpc->resp)
+    return;
+
+  http_resp(httpc, 500);
+  http_printf(httpc, "Content-Type: text/plain\r\n");
+  http_printf(httpc, "\r\n");
+  http_printf(httpc, "500 script output incomplete\n");
+  /* a __gc of the script cannot append to it at lua_close() */
+  httpc->state = CSTATE_DONE;
+}
+
+static void report_output(const char *stream, const char *failed, int err,
+                          const char *dsn, const char *script) {
+  /* two lines: a console line is too short for a data set and a path */
+  wtof("HTTPD505E HTTPLUA: %s incomplete, %s failed, errno=%d, DSN=%s\n"
+       "HTTPD505E HTTPLUA: script \"%s\"", stream, failed, err, dsn, script);
+}
+
+/* Closes stdout or stderr.  Returns 0 when all that was written to it is in its
+   data set, else reports it: print() and io.write() do not. */
+static int close_output(FILE **fp, const char *stream, const char *script) {
+  char dsn[sizeof((*fp)->dataset)];
+  const char *failed = "write";
+  int err = 0;
+
+  /* errno of a write that failed while the script ran is long overwritten;
+     the stream remembers which of the two errors it was */
+  if (ferror(*fp))
+    err = ((*fp)->flags & _FILE_FLAG_ENOSPC) ? ENOSPC : EIO;
+  strcpy(dsn, (*fp)->dataset); /* fclose() frees the FILE */
+  /* the last block is written here */
+  if (fclose(*fp) && !err) {
+    err = errno;
+    failed = "close";
+  }
+  *fp = NULL;
+
+  if (err)
+    report_output(stream, failed, err, dsn, script);
+  return err;
+}
+
 /* There is no Lua state to run the script in: say why on the console */
 static void no_state(HTTPC *httpc, const char *script, const char *why) {
   wtof("HTTPD504E HTTPLUA: Lua not set up (%s), script \"%s\" not started",
@@ -664,7 +716,7 @@ doit:
   /* create response using STDOUT dataseet */
   // wtof("%s: calling process_stdout(httpd, httpc)", __func__);
   if (!answered)
-    lines = process_stdout(httpd, httpc);
+    lines = process_stdout(httpd, httpc, script);
 
   /* process any errors found in STDERR dataset */
   // wtof("%s: calling process_stderr(httpd, httpc, script)", __func__);
@@ -932,25 +984,33 @@ static int process_print(HTTPD *httpd, HTTPC *httpc, const char *buf) {
   return rc;
 }
 
-static int process_stdout(HTTPD *httpd, HTTPC *httpc) {
+static int process_stdout(HTTPD *httpd, HTTPC *httpc, const char *script) {
   int lines = 0;
   FILE *fp = NULL;
   char *p = NULL;
   char buf[256];
   char ddstdout[12] = "DD:xxxxxxxx";
+  char dsn[sizeof(stdout->dataset)];
 
   if (!stdout)
     goto quit;
 
   strcpy(&ddstdout[3], stdout->ddname);
-  fclose(stdout);
-  stdout = NULL;
+  strcpy(dsn, stdout->dataset);
+  if (close_output(&stdout, "STDOUT", script)) {
+    output_incomplete(httpc);
+    goto quit;
+  }
 
   /* create response */
+  errno = 0; /* report none rather than an older one */
   fp = fopen(ddstdout, "r");
   // wtof("%s: fopen(\"DD:STDOUT\",\"r\") fp=0x%08X", __func__, fp);
-  if (!fp)
+  if (!fp) {
+    report_output("STDOUT", "open", errno, dsn, script);
+    output_incomplete(httpc);
     goto quit;
+  }
 
   while ((p = fgets(buf, sizeof(buf), fp))) {
     if (!lines) {
@@ -1010,8 +1070,8 @@ static int process_stderr(HTTPD *httpd, HTTPC *httpc, const char *script) {
     goto quit;
 
   strcpy(&ddstderr[3], stderr->ddname);
-  fclose(stderr);
-  stderr = NULL;
+  /* reported only: the answer stays, and what did arrive is still logged */
+  close_output(&stderr, "STDERR", script);
 
   fp = fopen(ddstderr, "r");
   // wtof("%s: fopen(\"DD:STDERR\",\"r\") fp=0x%08X", __func__, fp);
