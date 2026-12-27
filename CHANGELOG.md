@@ -43,6 +43,8 @@ itself.
   zone offset. This matters where the offset is not zero (the system's, or `TZ`
   in `SYSENV`). A script that made up for the offset itself must stop doing so,
   and `os.time(os.date("!*t"))` is now off by the offset.
-- Numbers are written as C writes them: `1e+20`, up to now
-  `1.00000000000000E+20`. The last digit is rounded, up to now cut off:
-  `math.sqrt(2)` is `1.4142135623731`, up to now `1.41421356237309`.
+- Numbers are written as C writes them, with at most 14 significant digits. Up
+  to now the 14 counted the digits after the decimal point: `1e20` is `1e+20`,
+  up to now `1.00000000000000E+20`; `math.sqrt(2)` is `1.4142135623731`, up to
+  now `1.41421356237309`; `1 / 30` is `0.033333333333333`, up to now
+  `0.03333333333333`.
