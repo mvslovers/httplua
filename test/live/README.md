@@ -132,9 +132,10 @@ The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
 
 The test asks `osexit.lua` for one way of calling `os.exit()` after the other,
 the `case` parameter names it: from the script itself, from `pcall()` and
-coroutines, from `__close` and `__gc` functions, with a success and with a
-failure status. It checks status and body of every case, and that the request
-after it is answered normally. It changes no file.
+coroutines, from `__close` and `__gc` functions, also from those that run while
+a failing script is unwound, with a success and with a failure status. It
+checks status and body of every case, and that the request after it is answered
+normally. It changes no file.
 
 ### Set it up
 
@@ -154,8 +155,9 @@ python3 test/live/os-exit.py http://HOST:PORT
 The last line is `RESULT ok` or `RESULT FAILED n`, the exit code 0 or 1.
 `--repeat 20` sends the whole list twenty times.
 
-With a module built from sources that lack the fix, most cases get no answer at
-all.
+With a module built from sources that lack the fix for #62, most cases get no
+answer at all. Without the fix for #83, `unwind`, `unwinddeep`, `unwindgc`,
+`unwindtwo` and `unwindfalse` end in `503` with abend `S0C1`.
 
 ## `sysfunc.py`: the system functions are disabled unless enabled
 

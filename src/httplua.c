@@ -628,14 +628,25 @@ static int load_script(lua_State *L) {
 }
 
 /* Runs the compiled script.  os.exit() comes back to the setjmp() from any
-   depth, also through pcall() and coroutines. */
+   depth, also through pcall() and coroutines.
+
+   The script has a lua_pcall() of its own, inside the one of main_lua():
+   lua_pcall() closes the to-be-closed variables of a failing script after the
+   protected frames have been left.  With the outer one alone, this frame and
+   its setjmp() would be gone by then, and os.exit() in such a __close would
+   longjmp() into nothing.  The error goes on to the outer one. */
 static int run_script(lua_State *L) {
   SCRIPTEXIT *ex = lua_touserdata(L, 2);
 
   lua_settop(L, 1);
   if (!setjmp(ex->env)) {
+    int rc;
+
     ex->armed = 1;
-    lua_call(L, 0, 0);
+    rc = lua_pcall(L, 0, 0, 0);
+    ex->armed = 0; /* before lua_error(), which leaves this frame */
+    if (rc != LUA_OK)
+      return lua_error(L);
   }
   /* After os.exit() L is still inside the call that was left: no Lua calls
      here.  Returning 0 lets lua_pcall() of main_lua() restore L. */

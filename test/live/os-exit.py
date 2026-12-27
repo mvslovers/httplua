@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live check for issue #62: os.exit() ends the script, not the request.
+"""Live check for issues #62 and #83: os.exit() ends the script, not the request.
 
     os-exit.py URL [--repeat N]
 
@@ -36,6 +36,11 @@ CASES = (
     ('tbcco', 200, b'kept\n'),
     ('gcrun', 200, b'kept\n'),
     ('gcclose', 200, b'kept\n'),
+    ('unwind', 200, b'kept\n'),
+    ('unwinddeep', 200, b'kept\n'),
+    ('unwindgc', 200, b'kept\n'),
+    ('unwindtwo', 200, b'kept\nclosed\n'),
+    ('unwindpcall', 200, b'kept\n'),
     ('false',) + FAILED,
     ('one',) + FAILED,
     ('minus',) + FAILED,
@@ -43,6 +48,8 @@ CASES = (
     ('falseco',) + FAILED,
     ('falsesent', 200, b'sent\nheld back\n'),
     ('badarg',) + FAILED,
+    ('unwindfalse',) + FAILED,
+    ('unwindprint',) + FAILED,
 )
 
 failures = []
