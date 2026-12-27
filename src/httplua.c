@@ -82,6 +82,8 @@ static int open_state(lua_State *L);
 static int load_script(lua_State *L);
 static int run_script(lua_State *L);
 static int script_exit(lua_State *L);
+static int script_exited(lua_State *L, HTTPC *httpc, const char *script,
+                         lua_Integer status, int *answered);
 static int script_failed(lua_State *L, HTTPC *httpc, const char *script);
 static int answer_failed(HTTPC *httpc);
 static void dumpstack(lua_State *L, const char *funcname);
@@ -697,6 +699,23 @@ static int script_failed(lua_State *L, HTTPC *httpc, const char *script) {
   return answered;
 }
 
+/* The script ended by os.exit().  Returns what lua_pcall() would have: 0, or
+   LUA_ERRRUN for a failure status, which is then answered like a script error
+   and sets *answered. */
+static int script_exited(lua_State *L, HTTPC *httpc, const char *script,
+                         lua_Integer status, int *answered) {
+  /* Close the to-be-closed variables os.exit() jumped over while print()
+     still has its STDOUT; an error in one changes nothing here. */
+  lua_closethread(L, NULL);
+  if (!status)
+    return LUA_OK;
+
+  *answered = answer_failed(httpc);
+  wtof("HTTPD417E Error in CGI Lua script \"%s\"\n"
+       "HTTPD418E os.exit() with status %ld", script, (long)status);
+  return LUA_ERRRUN;
+}
+
 static int main_lua(HTTPD *httpd, HTTPC *httpc, const char *script) {
   int rc = 0;
   int answered = 0;
@@ -774,15 +793,7 @@ doit:
   if (rc) {
     answered = script_failed(L, httpc, dataset);
   } else if (ex.called) {
-    /* Close the to-be-closed variables os.exit() jumped over while print()
-       still has its STDOUT; an error in one changes nothing here. */
-    lua_closethread(L, NULL);
-    if (ex.status) {
-      answered = answer_failed(httpc);
-      wtof("HTTPD417E Error in CGI Lua script \"%s\"\n"
-           "HTTPD418E os.exit() with status %ld", dataset, (long)ex.status);
-      rc = LUA_ERRRUN;
-    }
+    rc = script_exited(L, httpc, dataset, ex.status, &answered);
   }
 
   // dumpstack(L, __func__ );
