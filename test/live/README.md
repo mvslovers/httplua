@@ -263,3 +263,51 @@ in all.
 With a module built from sources that lack the fix, the answers are `200` with a
 part of the output, or with the text about a script without output, and there is
 no `HTTPD505E`.
+
+## `tmpfiles.py`: concurrent requests get their own temporary files
+
+Many requests run at the same time. Each writes its own ID into a temporary
+file, keeps it open, reads it back and sends what it read: first with
+`io.tmpfile()`, then with `io.open(os.tmpname(), "w+")`. Every line of every
+answer is compared. It changes no file.
+
+### Set it up
+
+1. Put `tmpfiles.lua` into the document root of HTTPD in CP037, as for the
+   scripts of `script-error.py`, and give it a public route:
+
+   ```
+   MOD=HTTPLUA *.lua AUTH=NONE
+   ```
+
+2. For the test with several servers, start them under the same job name, each
+   on a port of its own.
+
+### Run it
+
+```bash
+python3 test/live/tmpfiles.py http://HOST:PORT
+python3 test/live/tmpfiles.py http://HOST:PORT1 http://HOST:PORT2 --parallel 24
+```
+
+`--count` (200), `--parallel` (12) and `--timeout` (600 seconds for a whole
+answer) set the size of a run, `--how` picks `tmpfile` or `tmpname`, `--spin`
+and `--lines` keep a script longer at work. A run prints how many answers were
+right, `503`, missing or wrong, and the longest one, and asks each server once
+more afterwards. The last line is `RESULT ok` or `RESULT FAILED n`, the exit
+code 0 or 1.
+
+On a busy host 200 requests can take more than ten minutes.
+
+With a module built against LIBC/370 before 2.30.2, some requests end in `503`
+with abend `S213`, and the console shows `IEC143I 213-04`. How many depends on
+how many allocate in the same second.
+
+## `numbers.py`: a script prints its numbers right
+
+`numbers.lua` prints `2 ^ 10` and `10000000000 // 7`; the test expects `1024.0`
+and `1428571428.0`. Set up `numbers.lua` as `tmpfiles.lua` above, then:
+
+```bash
+python3 test/live/numbers.py http://HOST:PORT
+```
