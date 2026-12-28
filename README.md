@@ -425,8 +425,8 @@ Levels reached by a script that does nothing else:
 | `pcall` | 63 |
 | `require` | 88 |
 | `__add` | 103 |
-| source: functions inside functions | 50 |
-| source: parentheses, tables, calls | 100 |
+| source: functions inside functions | at least 50 |
+| source: parentheses, tables, calls | at least 100 |
 
 At the deepest level a library function that itself has to call Lua or C can
 fail with the same error, for example `string.rep` with a result of more than a
@@ -442,7 +442,7 @@ in several ways for 6 to 10 seconds. The system was MVS/CE with 2 CPUs.
 | File of each request | Requests | 503 | 500 `not enough memory` |
 |---|---|---|---|
 | 36 KB | 240 | 0 | 0 |
-| 76 KB | 240 | 0 | 0 |
+| 76 KB | 240 | 0 | 4 |
 
 This is not a limit that holds for every script. Scripts that hold more data, or
 more requests at once, can run out of memory:
