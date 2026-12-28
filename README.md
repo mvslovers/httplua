@@ -345,9 +345,9 @@ HTTPD505E HTTPLUA: script "/www/app.lua"
 - `write failed`: the data could not be written while the script ran.
   `close failed`: the last block could not be written when the script had ended.
   `open failed`: the data set could not be opened for reading.
-- `errno=28`: no space. `errno=5`: an I/O error; a data set that is full in its
-  16th extent is reported this way too. After `open failed` the value can be 0:
-  the system gave none.
+- `errno=28`: no space, also when a data set is full in its 16th extent.
+  `errno=5`: an I/O error. After `open failed` the value can be 0: the system
+  gave none.
 
 A script that has used `http.print()` keeps the status that was sent. Nothing
 that it wrote with `print()` or `io.write()` follows, and the client gets no sign
