@@ -7,7 +7,10 @@ kind = "application"
 
 [toolchain]
 cc370 = "1.6.6"
-libc370 = "2.30.2"
+# Release builds use exactly this level, and libc370 is linked into HTTPLUA,
+# so a fix in the library reaches a user only through this line.
+# Not below 2.30.3: CHANGELOG.md describes what comes with it.
+libc370 = "2.30.3"
 mbt = "3.0"
 
 [build]

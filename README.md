@@ -511,6 +511,9 @@ A failed call returns `nil`, a message such as
 `io.output()` raise an error when they cannot open a file. When a write fails, for example on a full
 file system, later writes, `flush` and `close` of that file report it too.
 
+In `os.remove()`, `os.rename()`, `os.listcat()` and `os.dslist()`, a data set
+name or a level must not contain blanks; blanks at its end are ignored.
+
 ## Acknowledgments
 
 Built on **httpd** and the **lua370** Lua port (originally by Michael Dean

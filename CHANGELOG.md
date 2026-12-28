@@ -4,7 +4,7 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 
 ## 1.0.0 (not released yet)
 
-HTTPLUA is built with LIBC/370 (libc370) 2.30.2, up to now 2.6.1. The entries
+HTTPLUA is built with LIBC/370 (libc370) 2.30.3, up to now 2.6.1. The entries
 below come with it, except those on `os.exit()`, on the system functions, on
 precompiled chunks and on the search path of `require()`, which are changes in
 HTTPLUA itself.
@@ -39,6 +39,8 @@ HTTPLUA itself.
 
 ### Changed
 
+- `os.remove()`, `os.rename()`, `os.listcat()` and `os.dslist()`: a data set
+  name or a level must not contain blanks, and blanks at its end are ignored.
 - Without `CGILUA_PATH` or `LUA_PATH`, `require()` searches the same data sets
   in every installation: `LUA370.LUA`, `LUA370.LOCAL.LUA` and
   `LUA370.SHARE.LUA`. Up to now it searched `<userid>.LUA370.LUA` and
