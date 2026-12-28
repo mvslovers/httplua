@@ -269,7 +269,7 @@ and gives the two temporary data sets one track each, on a 3380, instead of
    single requests by hand, such as `/outfull.lua?out=12000`:
 
    - `--space 1,1`: the data sets grow to 16 extents, so much more output fits.
-     The console shows `errno=5` when the sixteenth is full.
+     The console shows `errno=28` when the sixteenth is full.
    - `--space 1,20000`: no volume has room for the secondary extent, as when
      the work volumes are full. The console shows `errno=28`.
 
