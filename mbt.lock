@@ -4,7 +4,7 @@
     "version": "4.6.0"
   },
   "mvslovers/lua370": {
-    "sha256": "551fa8872631f715854b105b6838861546070661db51104f853678ece30fcd85",
+    "sha256": "9eef7049020f7651e11bf29be86a0bd9b476ac3e718bedf7fe97fe3a5d52153e",
     "version": "1.2.0-dev"
   },
   "mvslovers/ufsd": {
