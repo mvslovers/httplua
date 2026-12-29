@@ -6,8 +6,8 @@ What changes for someone who runs HTTPLUA or writes scripts for it.
 
 HTTPLUA is built with LIBC/370 (libc370) 2.30.3, up to now 2.6.1. The entries
 below come with it, except those on `os.exit()`, on the system functions, on
-precompiled chunks and on the search path of `require()`, which are changes in
-HTTPLUA itself.
+precompiled chunks, on the search path of `require()` and on the C stack, which
+are changes in HTTPLUA itself.
 
 ### Fixed
 
@@ -36,6 +36,10 @@ HTTPLUA itself.
 - The string pattern classes `%p` and `%g` did not match `[`, `]` and `^`.
 - `string.format()`: `%.3g` of 123.456 is `123`, `%05d` of -1 is `-0001`, and
   `%.3f` of 0.000123456 is `0.000`.
+- Requests that ran at the same time could be refused with `503` and abend
+  `U0801`, because HTTPD's region had no block of free storage large enough for
+  the C stack of one more script. Each request now asks for 128 KB instead of
+  256 KB ([#7](https://github.com/mvslovers/httplua/issues/7)).
 
 ### Changed
 
@@ -74,3 +78,7 @@ HTTPLUA itself.
   up to now `1.00000000000000E+20`; `math.sqrt(2)` is `1.4142135623731`, up to
   now `1.41421356237309`; `1 / 30` is `0.033333333333333`, up to now
   `0.03333333333333`.
+- With the smaller C stack, calls that nest on it (`pcall`, metamethods,
+  `string.gsub` callbacks, `require` and the like, and the compiler for nested
+  source) end earlier with `C stack overflow`. The levels that are left are
+  under "C stack and region size" in the README.
